@@ -964,6 +964,12 @@ Spline *createFixSpline(SplineStack *ss, float val)
     return (Spline*)sp;
 }
 
+// lerp() is in doubles, the game builds and samples its terrain spline in floats
+static inline float mixf(float t, float a, float b)
+{
+    return a + t * (b - a);
+}
+
 static float getOffsetValue(float weirdness, float continentalness)
 {
     float f0 = 1.0F - (1.0F - continentalness) * 0.5F;
@@ -1008,7 +1014,7 @@ static Spline *createSpline_38219(SplineStack *ss, float f, int bl)
         u = (k - i) * 0.5F;
         if (bl) {
             addSplineVal(sp, -1.0F, createFixSpline(ss, i > 0.2 ? i : 0.2), 0);
-            addSplineVal(sp,  0.0F, createFixSpline(ss, lerp(0.5F, i, k)), u);
+            addSplineVal(sp,  0.0F, createFixSpline(ss, mixf(0.5F, i, k)), u);
         } else {
             addSplineVal(sp, -1.0F, createFixSpline(ss, i), u);
         }
@@ -1038,8 +1044,8 @@ static Spline *createFlatOffsetSpline(
 static Spline *createLandSpline(
     SplineStack *ss, float f, float g, float h, float i, float j, float k, int bl)
 {
-    Spline *sp1 = createSpline_38219(ss, lerp(i, 0.6F, 1.5F), bl);
-    Spline *sp2 = createSpline_38219(ss, lerp(i, 0.6F, 1.0F), bl);
+    Spline *sp1 = createSpline_38219(ss, mixf(i, 0.6F, 1.5F), bl);
+    Spline *sp2 = createSpline_38219(ss, mixf(i, 0.6F, 1.0F), bl);
     Spline *sp3 = createSpline_38219(ss, i, bl);
     const float ih = 0.5F * i;
     Spline *sp4 = createFlatOffsetSpline(ss, f-0.15F, ih, ih, ih, i*0.6F, 0.5F);
@@ -1128,11 +1134,6 @@ float getSpline(const Spline *sp, const float *vals)
 static inline float smoothstepf(float x)
 {
     return x * x * x * (x * (x * 6.0F - 15.0F) + 10.0F);
-}
-
-static inline float mixf(float t, float a, float b)
-{
-    return a + t * (b - a);
 }
 
 static inline float gradDotf(uint8_t h, float x, float y, float z)
