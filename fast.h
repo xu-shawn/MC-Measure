@@ -26,7 +26,7 @@ typedef struct
     BiomeNoise bn;
     Octave oct[5][18], shx[6], shz[6];
     int noct[5];
-    float rest;
+    float max[5], rest;     /* the most each climate value can be, and what the fine octaves of continentalness can add */
 } World;
 
 void world_init(World *w, int mc, uint64_t seed, int lb);

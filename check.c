@@ -15,14 +15,38 @@ static uint64_t rnd(void)
     return z ^ (z >> 31);
 }
 
+static int climate(const World *w, int axis, int x, int y, int z)
+{
+    int64_t np[6];
+    sampleBiomeNoise(&w->bn, np, x, y, z, NULL, SAMPLE_NO_BIOME);
+    return (int)np[axis];
+}
+
+/* Finds a place where one climate value is about as high or as low as it gets in this world. Random places are never that
+   far out, but the biggest patches are */
+static void extreme(const World *w, int axis, int sign, int *x, int *z)
+{
+    double best = -9;
+    for (int i = 0; i < 20000; i++)
+    {
+        int r = i < 19000 ? 7499996 : (w->lb ? 2000 : 500) >> (i - 19000) / 100;
+        int nx = (i < 19000 ? 0 : *x) + (int)(rnd() % (2 * r + 1)) - r, nz = (i < 19000 ? 0 : *z) + (int)(rnd() % (2 * r + 1)) - r;
+        if (abs(nx) > 7499996 || abs(nz) > 7499996) continue;
+        double v = sign * sampleDoublePerlin(&w->bn.climate[axis], nx, 0, nz);
+        if (v > best) { best = v; *x = nx; *z = nz; }
+    }
+}
+
 int main(int argc, char **argv)
 {
+    static const int CAVES[] = {dripstone_caves, lush_caves, deep_dark, sulfur_caves, ice_caves};
+    static const int AXIS[] = {NP_TEMPERATURE, NP_HUMIDITY, NP_CONTINENTALNESS, NP_EROSION, NP_WEIRDNESS};
     int worlds = argc > 1 ? atoi(argv[1]) : 100;
     state = argc > 2 ? strtoull(argv[2], NULL, 10) : 1;
     static World w;
     static Target t, map;
     Scratch *s = scratch_new();
-    long long cells = 0, bad = 0, pixels = 0, badpix = 0, hit = 0, tiles = 0;
+    long long cells = 0, bad = 0, pixels = 0, badpix = 0, hit = 0, tiles = 0, caves = 0, cavecells = 0, badcave = 0;
     static int seen[2][256];
     for (int n = 0; n < worlds; n++)
     {
@@ -50,7 +74,30 @@ int main(int argc, char **argv)
                 if (d && bad < 20) printf("%lld%s %s y=%d biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", n & 1 ? "26.4" : "26.3", y * 4, b, tx, tz, d);
                 bad += d; cells += TAREA; tiles++;
             }
-            if (k & 3) continue;
+            /* the cave biomes, at an extreme place for half of them and at a depth where they compete with the surface */
+            if (k & 1)
+            {
+                extreme(&w, AXIS[rnd() % 5], rnd() & 1 ? 1 : -1, &x, &z);
+                y = (climate(&w, NP_DEPTH, x, 0, z) - (int)(rnd() % 14000) - 500) * 32 / 10000;
+            }
+            int tx = x >> TBITS, tz = z >> TBITS;
+            static uint8_t id[TAREA];
+            for (int i = 0; i < TAREA; i++) id[i] = cell_biome(&w, tx * TILE + (i & TMASK), y, tz * TILE + (i >> TBITS));
+            for (int c = 0; c < (n & 1 ? 5 : 4); c++)
+            {
+                int d = 0;
+                target_init(&t, &w, CAVES[c], y);
+                tile_patch(&w, &t, s, tx, tz, c1, p1);
+                for (int i = 0; i < TAREA; i++)
+                {
+                    int is = id[i] == CAVES[c];
+                    cavecells += is;
+                    d += is != (int)(c1[i >> TBITS] >> (i & TMASK) & 1) || is != (int)(p1[i >> TBITS] >> (i & TMASK) & 1);
+                }
+                if (d && badcave < 20) printf("%lld%s %s y=%d cave biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", n & 1 ? "26.4" : "26.3", y * 4, CAVES[c], tx, tz, d);
+                badcave += d; caves++;
+            }
+            if (k > 1) continue;
             static uint8_t out[TAREA];
             static const int STEP[3] = {1, 4, 16};
             int step = STEP[rnd() % 3];
@@ -68,7 +115,8 @@ int main(int argc, char **argv)
     int kinds = 0;
     for (int i = 0; i < 512; i++) kinds += seen[i >> 8][i & 255];
     printf("%lld tiles, %lld cells, %lld of them in the measured biome (%d biomes in both versions): %lld differences\n", tiles, cells, hit, kinds, bad);
+    printf("%lld tiles for a cave biome, %lld cells of it: %lld differences\n", caves, cavecells, badcave);
     printf("%lld map pixels: %lld differences\n", pixels, badpix);
     scratch_free(s);
-    return bad || badpix;
+    return bad || badcave || badpix;
 }

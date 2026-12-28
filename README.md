@@ -17,7 +17,7 @@ MSYS2/MinGW on Windows, or Linux:
 
     make
 
-`make check` compares the fast way biomes are looked up (fast.c) with cubiomes, cell by cell, on random places in random worlds. It takes a minute or two and should end with 0 differences.
+`make check` compares the fast way biomes are looked up (fast.c) with cubiomes, cell by cell, on random and extreme places in random worlds. It takes about two minutes and should end with 0 differences.
 
 ## Usage
 

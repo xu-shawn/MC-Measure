@@ -251,9 +251,17 @@ void world_init(World *w, int mc, uint64_t seed, int lb)
         if (a < AXES) w->noct[a] = 2 * n->octA.octcnt;
     }
     w->rest = 0;
-    for (int i = 0; i < w->bn.climate[NP_CONTINENTALNESS].octA.octcnt; i++)
-        if (i >= COARSE)
-            w->rest += 2 * PERLIN_MAX * 10000 * w->bn.climate[NP_CONTINENTALNESS].octA.octaves[i].amplitude * w->bn.climate[NP_CONTINENTALNESS].amplitude;
+    for (int a = 0; a < AXES; a++)
+    {
+        const DoublePerlinNoise *n = &w->bn.climate[NP[a]];
+        w->max[a] = 1;
+        for (int i = 0; i < n->octA.octcnt; i++)
+        {
+            float m = 2 * PERLIN_MAX * 10000 * n->octA.octaves[i].amplitude * n->amplitude;
+            w->max[a] += m;
+            if (a == C && i >= COARSE) w->rest += m;
+        }
+    }
 }
 
 int cell_biome(const World *w, int x, int y, int z)
@@ -491,7 +499,7 @@ static inline vf cell_depth(const Tile *t, const Target *g, int i)
     return g->d0 + 10000.0f * spline(t->w->bn.sp, c, (vi){0} - 1);
 }
 
-/* the least and the most the spline can be, with room for values far past the ends of what the noises reach */
+/* the least and the most the spline can be */
 static void spline_range(const Spline *sp, float *lo, float *hi)
 {
     if (sp->len == 1) { *lo = *hi = ((const FixSpline *)sp)->val; return; }
@@ -500,8 +508,8 @@ static void spline_range(const Spline *sp, float *lo, float *hi)
     for (int i = 0; i < sp->len; i++)
     {
         spline_range(sp->val[i], &a[i], &b[i]);
-        /* the ridges value can't be over 1, the others stay within 2.5 */
-        float x = i == 0 ? (sp->typ == SP_RIDGES ? -4.5f : -2.5f) : i == sp->len - 1 ? (sp->typ == SP_RIDGES ? 1 : 2.5f) : sp->loc[i];
+        /* only splines over the ridges value go on past their ends, and that is between -6 and 1 */
+        float x = i == 0 ? -6 : i == sp->len - 1 ? 1 : sp->loc[i];
         float past = sp->der[i] * (x - sp->loc[i]);
         *lo = fminf(*lo, fminf(a[i], a[i] + past)); *hi = fmaxf(*hi, fmaxf(b[i], b[i] + past));
         if (!i) continue;
@@ -568,7 +576,7 @@ void target_init(Target *t, const World *world, int biome, int y)
         for (int a = 0; a < AXES; a++)
             for (int k = 0; k < 2; k++)
             {
-                float far = 25000, s = k ? far - r->hi[a] : r->lo[a] + far, c = k ? far - l->hi[a] : l->lo[a] + far;
+                float far = world->max[a], s = k ? far - r->hi[a] : r->lo[a] + far, c = k ? far - l->hi[a] : l->lo[a] + far;
                 if (c < s) t->adv += s * s - c * c;
             }
         return;
@@ -781,7 +789,9 @@ static void tile_cave(const Tile *t, const Target *g)
         {
             int i = live[j];
             vf o = outside(s->val[a][i], l->lo[a] - rest, l->hi[a] + rest), q = outside(s->val[a][i], r->lo[a] + rest, r->hi[a] - rest);
-            s->far[i] += o * o - (a == C ? (vf){0} : q * q);    /* how much further away it is than the surface so far */
+            /* How much further away it is than the surface so far, at least. The surface's part counts: past the end of
+               both, like at a continentalness over 1, the cave can be far away and still be the closest */
+            s->far[i] += o * o - q * q;
             if (any(s->far[i] <= most)) live[m++] = i;
         }
         n = m;
