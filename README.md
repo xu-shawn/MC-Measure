@@ -40,6 +40,8 @@ Every measurement is also written to `measure_results.txt` in the folder you run
 ## Versions
 
 Without a version the biomes are those of Minecraft 26.3, so records that were measured before still give the same number.
+This mode adds up the climate noise in doubles, like the game did up to 26.2. Since 26.3 the game uses floats, so the size in the real 26.3 can be a few cells different, or more if a narrow connection opens or closes.
+
 Add `26.4` (or `26.4.1`, the biomes are the same) for the biomes of 26.4. The results then say `26.4` too:
 
     Biome: Ice Caves | 26.4 | Y=-15 | 1:4 Size: 74968 | Blocks^2 Size: 1199488
@@ -48,7 +50,9 @@ What 26.4 changed:
 
 - Ice Caves are new. They can only be measured with `26.4`. If you measure a spot that is Ice Caves in 26.4 without it, a note tells you so.
 - Dripstone Caves and Sulfur Caves only generate up to a humidity of 0.7, so they can be a lot smaller than in 26.3.
-- The game adds up its climate noise in floats instead of doubles, and the upper end of a biome's climate range no longer belongs to it. Because of this most sizes change a little, typically by 0.03% (the median of 600 random patches is 7 cells, in Large Biomes 53). Now and then a narrow connection opens or closes, and then the size changes a lot.
+- The upper end of a biome's climate range no longer belongs to it.
+
+The `26.4` mode also uses floats like the game. Because of this and the changed ranges, most sizes are a little different from the ones without a version, typically by 0.03% (the median of 600 random patches is 7 cells, in Large Biomes 53). Now and then a narrow connection opens or closes, and then the size changes a lot.
 
 Every cell is looked up on its own. In a real world the game keeps the last biome it found when two are exactly equally near, so there a few cells can differ, depending on the order the chunks were generated in.
 
