@@ -21,13 +21,12 @@ MSYS2/MinGW on Windows, or Linux:
 
 ## Usage
 
-    ./measure.exe <seed> [x z] [LB] [26.4] [y] [img] [ring <radius> | box <side>]
+    ./measure.exe <seed> [x z] [LB] [y] [img] [ring <radius> | box <side>]
     ./measure.exe list <file>
 
     Seed             World Seed
     X Z              Coords of a point inside the biome you want measured, defaults to 0 0 if only a seed is given
     LB               Add this if measuring something in Large Biomes mode
-    26.4             Measures with the biomes of Minecraft 26.4, needed for Ice Caves, see Versions below (26.3 without it)
     Y                Y level to sample at, defaults to 256. Specify for cave biomes, e.g. 0 or -64 (a single number after the seed is the Y level at 0 0)
     img/img4/img16   Flag to save images of the connected biome, see below (img4 or img16 to pick the scale)
     ring/box         Saves the biome map centered on the coords with a red ring (radius) or box (side length) in blocks
@@ -35,28 +34,20 @@ MSYS2/MinGW on Windows, or Linux:
 
 Every measurement is also written to `measure_results.txt` in the folder you run it from:
 
-    Seed: 2147416166582 | Coords: 0 0 | Biome: Badlands | 1:4 Size: 853707 | Blocks^2 Size: 13659312
+    Seed: 2147416166582 | Coords: 0 0 | Biome: Badlands | 1:4 Size: 853706 | Blocks^2 Size: 13659296
 
-## Versions
+## Version
 
-Without a version the biomes are those of Minecraft 26.3, so records that were measured before still give the same number.
-This mode adds up the climate noise in doubles, like the game did up to 26.2. Since 26.3 the game uses floats, so the size in the real 26.3 can be a few cells different, or more if a narrow connection opens or closes.
+Everything is measured with the biomes of Minecraft 26.4 (they are the same in 26.4.1), including Ice Caves. The sizes match the game's own biome source.
 
-Add `26.4` (or `26.4.1`, the biomes are the same) for the biomes of 26.4. The results then say `26.4` too:
+Records that were measured with an older version of this tool can come out a little different, typically by 0.03% (the median of 600 random patches is 7 cells, in Large Biomes 53). Now and then a narrow connection opens or closes, and then the size changes a lot. This is what changed:
 
-    Biome: Ice Caves | 26.4 | Y=-15 | 1:4 Size: 74968 | Blocks^2 Size: 1199488
-
-What 26.4 changed:
-
-- Ice Caves are new. They can only be measured with `26.4`. If you measure a spot that is Ice Caves in 26.4 without it, a note tells you so.
-- Dripstone Caves and Sulfur Caves only generate up to a humidity of 0.7, so they can be a lot smaller than in 26.3.
-- The upper end of a biome's climate range no longer belongs to it.
-
-The `26.4` mode also uses floats like the game. Because of this and the changed ranges, most sizes are a little different from the ones without a version, typically by 0.03% (the median of 600 random patches is 7 cells, in Large Biomes 53). Now and then a narrow connection opens or closes, and then the size changes a lot.
+- Ice Caves are new in 26.4.
+- Since 26.4 Dripstone Caves and Sulfur Caves only generate up to a humidity of 0.7, so they can be a lot smaller than before.
+- Since 26.4 the upper end of a biome's climate range no longer belongs to it.
+- Since 26.3 the game adds up its climate noise in floats. Older versions of this tool used doubles, like the game did up to 26.2. cubiomes still does, so its sizes can be off by some cells.
 
 Every cell is looked up on its own. In a real world the game keeps the last biome it found when two are exactly equally near, so there a few cells can differ, depending on the order the chunks were generated in.
-
-The 26.4 sizes match the game's own biome source. cubiomes also supports 26.4 but still adds the noise in doubles, so its sizes can be off by some cells.
 
 ## Images
 
@@ -73,7 +64,7 @@ At 1:16 and 1:64 a pixel is the biome of the cell in its middle, without the sma
 
 Use the `img4` flag to generate the entire image in 1:4 scale no matter the size, and `img16` to only generate with 1:16 scale.
 
-LB, 26.4 and Y levels go in the file names (`_LB`, `_26.4`, `_y-64`).
+LB and Y levels go in the file names (`_LB`, `_y-64`).
 
 With `ring` or `box` the biome map is saved centered on the coords you gave, with the same border as the other images, as `<seed>_<Biome>_ring2332.png` or `<seed>_<Biome>_box5000.png`. `img` isn't needed for these. The box side works the same as cubiomes-viewer's centered square, so `box 5000` reaches 2500 blocks in each direction.
 
@@ -92,22 +83,22 @@ Lines that don't start with a seed are skipped. Several lines are measured at th
 ## Examples:
 
      ./measure.exe 1106030000022708926 11470050 23002448
-     Biome: Ocean | 1:4 Size: 1225857 | Blocks^2 Size: 19613712
+     Biome: Ocean | 1:4 Size: 1225551 | Blocks^2 Size: 19608816
 
      ./measure.exe -3677363685801260643 -8820998 -13743929 -64
-     Biome: Deep Dark | Y=-64 | 1:4 Size: 3345142 | Blocks^2 Size: 53522272
+     Biome: Deep Dark | Y=-64 | 1:4 Size: 3345322 | Blocks^2 Size: 53525152
 
      ./measure.exe 1106500446090561476 -187465 -105160 LB
-     Biome: Desert LB | 1:4 Size: 63683525 | Blocks^2 Size: 1018936400
+     Biome: Desert LB | 1:4 Size: 63699897 | Blocks^2 Size: 1019198352
 
      ./measure.exe -1757248279604625080 0 0 LB 0
-     Biome: Dripstone Caves LB | Y=0 | 1:4 Size: 22039226 | Blocks^2 Size: 352627616
+     Biome: Dripstone Caves LB | Y=0 | 1:4 Size: 22039683 | Blocks^2 Size: 352634928
 
-     ./measure.exe 2891127533490335013 -1845 -1912 26.4 -15
-     Biome: Ice Caves | 26.4 | Y=-15 | 1:4 Size: 74968 | Blocks^2 Size: 1199488
+     ./measure.exe 2891127533490335013 -1845 -1912 -15
+     Biome: Ice Caves | Y=-15 | 1:4 Size: 74968 | Blocks^2 Size: 1199488
 
      ./measure.exe 2147416166582 0 0 img
-     Biome: Badlands | 1:4 Size: 853707 | Blocks^2 Size: 13659312
+     Biome: Badlands | 1:4 Size: 853706 | Blocks^2 Size: 13659296
      Images: images/2147416166582_Badlands_only.png, images/2147416166582_Badlands_map.png (1:4, 3670x1770)
 
      ./measure.exe 3437289040000199328 ring 2332
@@ -115,5 +106,5 @@ Lines that don't start with a seed are skipped. Several lines are measured at th
      Image: images/3437289040000199328_River_ring2332.png (1:4, 1297x1297)
 
      ./measure.exe 3437289040000199328 3252345 897567 LB box 5000
-     Biome: Old Growth Spruce Taiga LB | 1:4 Size: 56789 | Blocks^2 Size: 908624
+     Biome: Old Growth Spruce Taiga LB | 1:4 Size: 56787 | Blocks^2 Size: 908592
      Image: images/3437289040000199328_Old_Growth_Spruce_Taiga_LB_box5000.png (1:4, 1381x1381)

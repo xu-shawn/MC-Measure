@@ -1115,10 +1115,10 @@ float getSpline(const Spline *sp, const float *vals)
 }
 
 //==============================================================================
-// Climate in the arithmetic of Minecraft 26.4
+// Climate in the arithmetic of Minecraft 26.3+, used here for 26.4
 //==============================================================================
 
-// Since 26.4 the climate noises, the shift and the terrain spline are summed in
+// Since 26.3 the climate noises, the shift and the terrain spline are summed in
 // floats (NoiseStack, PerlinNoise, CubicSpline, GradientFunction), where older
 // versions add doubles. The noises themselves are the same, but about one value
 // in 700 comes out one unit (1e-4) apart, which moves the edge of a biome by a

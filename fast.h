@@ -4,6 +4,8 @@
 
 #include "generator.h"
 
+#define VERSION MC_26_4   /* the biomes to measure, the same in 26.4.1 */
+
 #define TILE 64
 #define TBITS 6
 #define TMASK 63
@@ -21,7 +23,7 @@ typedef struct
 
 typedef struct
 {
-    int mc, lb;
+    int lb;
     uint64_t seed, sha;
     BiomeNoise bn;
     Octave oct[5][18], shx[6], shz[6];
@@ -29,7 +31,7 @@ typedef struct
     float max[5], rest;     /* the most each climate value can be, and what the fine octaves of continentalness can add */
 } World;
 
-void world_init(World *w, int mc, uint64_t seed, int lb);
+void world_init(World *w, uint64_t seed, int lb);
 /* the biome of a 1:4 cell and of a block, straight from cubiomes */
 int cell_biome(const World *w, int x, int y, int z);
 int block_biome(const World *w, int x, int y, int z);

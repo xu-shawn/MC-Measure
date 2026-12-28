@@ -18,7 +18,6 @@
 #include <math.h>
 #include <pthread.h>
 #include "fast.h"
-#include "tables/btree263.h"
 #include "tables/btree264.h"
 
 /* gcc on Windows can't align the stack for 32 byte vectors, the Makefile sets UNALIGNED_MOVES if the assembler can work
@@ -113,7 +112,6 @@ typedef struct { float lo[AXES], hi[AXES], dlo, dhi; int biome; } Leaf;
 
 typedef struct Rules
 {
-    int mc;
     int ne[AXES];                   /* the edges inside the surface biomes' climate, and the ends of it */
     float e[AXES][16], lo[AXES], hi[AXES];
     int ncave, cave_axis[AXES];     /* the cave biomes, and whether a value makes a difference between them */
@@ -122,7 +120,7 @@ typedef struct Rules
     uint8_t *lut;                   /* the surface biome by band: t h e w c */
 } Rules;
 
-static Rules RULES[2];
+static Rules RULES;
 static pthread_once_t rules_once = PTHREAD_ONCE_INIT;
 
 static int cmp_int(const void *a, const void *b)
@@ -136,10 +134,9 @@ static inline int lut_index(const Rules *r, int t, int h, int e, int w, int c)
     return (((t * (r->ne[H] + 1) + h) * (r->ne[E] + 1) + e) * (r->ne[W] + 1) + w) * (r->ne[C] + 1) + c;
 }
 
-static void build_rules(Rules *r, int mc, const uint64_t *nodes, int n, const int32_t (*param)[2])
+static void build_rules(Rules *r, const uint64_t *nodes, int n, const int32_t (*param)[2])
 {
     int32_t *e = malloc((2 * n + 3) * sizeof(int32_t));
-    r->mc = mc;
     for (int a = 0; a < AXES; a++)
     {
         int m = 0;
@@ -207,8 +204,7 @@ static void build_rules(Rules *r, int mc, const uint64_t *nodes, int n, const in
 
 static void init_rules(void)
 {
-    build_rules(&RULES[0], MC_26_3, btree263_nodes, sizeof(btree263_nodes) / sizeof(uint64_t), btree263_param);
-    build_rules(&RULES[1], MC_26_4, btree264_nodes, sizeof(btree264_nodes) / sizeof(uint64_t), btree264_param);
+    build_rules(&RULES, btree264_nodes, sizeof(btree264_nodes) / sizeof(uint64_t), btree264_param);
 }
 
 /* ------------------------------------------------------------------------------------------------------- the noises */
@@ -233,10 +229,10 @@ static void octave_init(Octave *o, const PerlinNoise *p, double f, double amp, i
     }
 }
 
-void world_init(World *w, int mc, uint64_t seed, int lb)
+void world_init(World *w, uint64_t seed, int lb)
 {
-    w->mc = mc; w->lb = lb; w->seed = seed; w->sha = getVoronoiSHA(seed);
-    initBiomeNoise(&w->bn, mc);
+    w->lb = lb; w->seed = seed; w->sha = getVoronoiSHA(seed);
+    initBiomeNoise(&w->bn, VERSION);
     setBiomeSeed(&w->bn, seed, lb);
     for (int a = 0; a <= AXES; a++)
     {
@@ -549,7 +545,7 @@ static inline int crosses(const Target *t, int b)
 void target_init(Target *t, const World *world, int biome, int y)
 {
     pthread_once(&rules_once, init_rules);
-    const Rules *r = &RULES[world->mc >= MC_26_4];
+    const Rules *r = &RULES;
     memset(t, 0, sizeof *t);
     t->r = r; t->biome = biome; t->y = y; t->map = biome < 0; t->leaf = -1;
     t->bridge = biome >= 0 && BRIDGE[biome];
@@ -560,7 +556,7 @@ void target_init(Target *t, const World *world, int biome, int y)
     if (biome < 0) t->cross[0] = t->cross[1] = t->cross[2] = t->cross[3] = -1;
 
     /* a depth of 0 or less is always the surface: the caves' ranges start at 0.2 */
-    float lo, hi, by = world->mc >= MC_26_4 ? fminf(320, fmaxf(-64, y * 4.0f)) : y * 4.0f;
+    float lo, hi, by = fminf(320, fmaxf(-64, y * 4.0f));
     spline_range(world->bn.sp, &lo, &hi);
     t->d0 = 10000 * (0.49625f - by / 128);
     t->depth = t->d0 + 10000 * hi > -NEAR;
@@ -662,12 +658,12 @@ static int exact_state(const World *w, const Target *t, int x, int z)
 {
     int64_t np[6];
     sampleBiomeNoise(&w->bn, np, x, t->y, z, NULL, SAMPLE_NO_BIOME);
-    int b = climateToBiome(w->mc, (const uint64_t *)np, NULL);
+    int b = climateToBiome(VERSION, (const uint64_t *)np, NULL);
     if (b == t->biome) return 2;
     /* rivers generate where weirdness is within 0.05 of 0, this decides what would generate if the river didn't exist */
     if (!crosses(t, b) || np[5] > 500 || np[5] < -500) return 0;
     np[5] = np[5] >= 0 ? 501 : -501;
-    return climateToBiome(w->mc, (const uint64_t *)np, NULL) == t->biome;
+    return climateToBiome(VERSION, (const uint64_t *)np, NULL) == t->biome;
 }
 
 void tile_patch_exact(const World *w, const Target *t, int tx, int tz, uint64_t count[TILE], uint64_t pass[TILE])

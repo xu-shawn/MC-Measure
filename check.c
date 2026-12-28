@@ -47,12 +47,12 @@ int main(int argc, char **argv)
     static Target t, map;
     Scratch *s = scratch_new();
     long long cells = 0, bad = 0, pixels = 0, badpix = 0, hit = 0, tiles = 0, caves = 0, cavecells = 0, badcave = 0;
-    static int seen[2][256];
+    static int seen[256];
     for (int n = 0; n < worlds; n++)
     {
         uint64_t seed = rnd();
-        int mc = n & 1 ? MC_26_4 : MC_26_3, lb = rnd() % 3 == 0;
-        world_init(&w, mc, seed, lb);
+        int lb = rnd() % 3 == 0;
+        world_init(&w, seed, lb);
         for (int k = 0; k < 8; k++)
         {
             /* the tile around a random point, near the origin or anywhere in the world, and the biome that is there */
@@ -63,15 +63,15 @@ int main(int argc, char **argv)
             {
                 /* then a biome from somewhere near it, then any biome that was seen before */
                 if (j == 1) b = cell_biome(&w, x + (int)(rnd() % 201) - 100, y, z + (int)(rnd() % 201) - 100);
-                if (j == 2) do b = rnd() & 255; while (!seen[n & 1][b]);
+                if (j == 2) do b = rnd() & 255; while (!seen[b]);
                 target_init(&t, &w, b, y);
-                seen[n & 1][b] = 1;
+                seen[b] = 1;
                 int tx = (x >> TBITS) + (j ? (int)(rnd() % 3) - 1 : 0), tz = (z >> TBITS) + (j ? (int)(rnd() % 3) - 1 : 0);
                 tile_patch_exact(&w, &t, tx, tz, c0, p0);
                 tile_patch(&w, &t, s, tx, tz, c1, p1);
                 int d = 0;
                 for (int i = 0; i < TILE; i++) { d += __builtin_popcountll((c0[i] ^ c1[i]) | (p0[i] ^ p1[i])); hit += __builtin_popcountll(p0[i]); }
-                if (d && bad < 20) printf("%lld%s %s y=%d biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", n & 1 ? "26.4" : "26.3", y * 4, b, tx, tz, d);
+                if (d && bad < 20) printf("%lld%s y=%d biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", y * 4, b, tx, tz, d);
                 bad += d; cells += TAREA; tiles++;
             }
             /* the cave biomes, at an extreme place for half of them and at a depth where they compete with the surface */
@@ -83,7 +83,7 @@ int main(int argc, char **argv)
             int tx = x >> TBITS, tz = z >> TBITS;
             static uint8_t id[TAREA];
             for (int i = 0; i < TAREA; i++) id[i] = cell_biome(&w, tx * TILE + (i & TMASK), y, tz * TILE + (i >> TBITS));
-            for (int c = 0; c < (n & 1 ? 5 : 4); c++)
+            for (int c = 0; c < 5; c++)
             {
                 int d = 0;
                 target_init(&t, &w, CAVES[c], y);
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
                     cavecells += is;
                     d += is != (int)(c1[i >> TBITS] >> (i & TMASK) & 1) || is != (int)(p1[i >> TBITS] >> (i & TMASK) & 1);
                 }
-                if (d && badcave < 20) printf("%lld%s %s y=%d cave biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", n & 1 ? "26.4" : "26.3", y * 4, CAVES[c], tx, tz, d);
+                if (d && badcave < 20) printf("%lld%s y=%d cave biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", y * 4, CAVES[c], tx, tz, d);
                 badcave += d; caves++;
             }
             if (k > 1) continue;
@@ -107,14 +107,14 @@ int main(int argc, char **argv)
             for (int i = 0; i < TAREA; i++)
             {
                 int id = sampleBiomeNoise(&w.bn, NULL, x + (i & TMASK) * step, y, z + (i >> TBITS) * step, NULL, step > 1 ? SAMPLE_NO_SHIFT : 0);
-                if (id != out[i] && badpix++ < 20) printf("map %lld%s %s y=%d step %d: %d %d is %d, not %d\n", (long long)seed, lb ? " LB" : "", n & 1 ? "26.4" : "26.3", y * 4, step, x + (i & TMASK) * step, z + (i >> TBITS) * step, id, out[i]);
+                if (id != out[i] && badpix++ < 20) printf("map %lld%s y=%d step %d: %d %d is %d, not %d\n", (long long)seed, lb ? " LB" : "", y * 4, step, x + (i & TMASK) * step, z + (i >> TBITS) * step, id, out[i]);
                 pixels++;
             }
         }
     }
     int kinds = 0;
-    for (int i = 0; i < 512; i++) kinds += seen[i >> 8][i & 255];
-    printf("%lld tiles, %lld cells, %lld of them in the measured biome (%d biomes in both versions): %lld differences\n", tiles, cells, hit, kinds, bad);
+    for (int i = 0; i < 256; i++) kinds += seen[i];
+    printf("%lld tiles, %lld cells, %lld of them in the measured biome (%d biomes): %lld differences\n", tiles, cells, hit, kinds, bad);
     printf("%lld tiles for a cave biome, %lld cells of it: %lld differences\n", caves, cavecells, badcave);
     printf("%lld map pixels: %lld differences\n", pixels, badpix);
     scratch_free(s);

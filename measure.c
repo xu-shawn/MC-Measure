@@ -164,10 +164,10 @@ typedef struct
 {
     char name[64];      /* the seed as it was given */
     uint64_t seed;
-    int bx, bz, by, lb, mc, vset, yset, img, ring, box, bad;
+    int bx, bz, by, lb, yset, img, ring, box, bad;
     World *w;
     Target *t;
-    int target, note, capped, started, done;
+    int target, capped, started, done;
     long long count;
     int x0, z0, x1, z1;
     Tile **tiles;
@@ -340,12 +340,7 @@ static void start(Patch *p, Scratch *s)
     pthread_mutex_unlock(&lock);
     World *w = p->w = malloc(sizeof(World));
     p->t = malloc(sizeof(Target));
-    if (!p->vset && p->yset)
-    {
-        world_init(w, MC_26_4, p->seed, p->lb);
-        p->note = block_biome(w, p->bx, p->by, p->bz) == ice_caves;
-    }
-    world_init(w, p->mc, p->seed, p->lb);
+    world_init(w, p->seed, p->lb);
 
     /* determine the biome at the given block then step to the nearest 1:4 cell of it. */
     int x = p->bx >> 2, y = p->by >> 2, z = p->bz >> 2, target = block_biome(w, p->bx, p->by, p->bz);
@@ -720,7 +715,7 @@ static int is_num(const char *s)
 
 static void usage(const char *exe)
 {
-    fprintf(stderr, "usage: %s <seed> [x z] [LB] [26.4] [y] [img|img4|img16] [ring <radius>|box <side>]\n", exe);
+    fprintf(stderr, "usage: %s <seed> [x z] [LB] [y] [img|img4|img16] [ring <radius>|box <side>]\n", exe);
     fprintf(stderr, "       %s list <file>\n", exe);
 }
 
@@ -728,7 +723,7 @@ static void usage(const char *exe)
 static Patch *parse(int argc, char **argv)
 {
     Patch *p = calloc(1, sizeof(Patch));
-    p->by = 256; p->mc = MC_26_3; p->bad = 1;
+    p->by = 256; p->bad = 1;
     if (argc < 1 || !is_num(argv[0])) return p;
     snprintf(p->name, sizeof p->name, "%s", argv[0]);
     p->seed = (uint64_t)strtoll(argv[0], NULL, 10);
@@ -738,8 +733,6 @@ static Patch *parse(int argc, char **argv)
     {
         int arg = i + 1 < argc && is_num(argv[i + 1]) ? atoi(argv[i + 1]) : 0;
         if (!strcmp(argv[i], "LB") || !strcmp(argv[i], "lb")) p->lb = 1;
-        else if (!strcmp(argv[i], "26.3")) { p->mc = MC_26_3; p->vset = 1; }
-        else if (!strcmp(argv[i], "26.4") || !strcmp(argv[i], "26.4.1")) { p->mc = MC_26_4; p->vset = 1; }
         else if (!strcmp(argv[i], "img")) p->img = 1;
         else if (!strcmp(argv[i], "img4")) p->img = 4;
         else if (!strcmp(argv[i], "img16")) p->img = 16;
@@ -775,9 +768,7 @@ static int finish(const char *exe)
     char nm[64], ys[48] = "";
     if (BIOME_NAMES[p->target]) snprintf(nm, sizeof nm, "%s%s", BIOME_NAMES[p->target], lb);
     else snprintf(nm, sizeof nm, "id %d%s", p->target, lb);
-    int new = p->mc >= MC_26_4, n = 0;
-    if (new) n = snprintf(ys, sizeof ys, "26.4 | ");
-    if (p->yset) snprintf(ys + n, sizeof ys - n, "Y=%d | ", p->by);
+    if (p->yset) snprintf(ys, sizeof ys, "Y=%d | ", p->by);
     printf("Biome: %s | %s1:4 Size: %lld | Blocks^2 Size: %lld\n", nm, ys, count, count * 16);
     FILE *out = fopen(RESULTS_FILE, "a");
     if (out)
@@ -786,11 +777,6 @@ static int finish(const char *exe)
             seed, p->bx, p->bz, nm, ys, count, count * 16);
         fclose(out);
     }
-    if (p->note)
-    {
-        fflush(stdout);
-        fprintf(stderr, "Note: this is Ice Caves since Minecraft 26.4, add 26.4 to measure that\n");
-    }
 
     if (p->img || p->ring || p->box)
     {
@@ -798,8 +784,7 @@ static int finish(const char *exe)
         char base[160], nb[64];
         snprintf(nb, sizeof nb, "%s", nm);
         for (char *c = nb; *c; c++) if (*c == ' ') *c = '_';
-        n = snprintf(base, sizeof base, "%lld_%s", seed, nb);
-        if (new) n += snprintf(base + n, sizeof base - n, "_26.4");
+        int n = snprintf(base, sizeof base, "%lld_%s", seed, nb);
         if (p->yset) snprintf(base + n, sizeof base - n, "_y%d", p->by);
         if (p->img)
         {
@@ -808,7 +793,6 @@ static int finish(const char *exe)
             char l1[32], l2[64], l3[64], l4[64], num[32];
             snprintf(l1, sizeof l1, "%lld", seed);
             n = snprintf(l2, sizeof l2, "%d %d%s", p->bx, p->bz, p->lb ? " [LB]" : "");
-            if (new) n += snprintf(l2 + n, sizeof l2 - n, " [26.4]");
             if (p->yset) snprintf(l2 + n, sizeof l2 - n, " [Y=%d]", p->by);
             commas(num, count); snprintf(l3, sizeof l3, "1:4 Size: %s", num);
             commas(num, count * 16); snprintf(l4, sizeof l4, "Blocks^2 Size: %s", num);
