@@ -1,5 +1,5 @@
 CC      = gcc
-CFLAGS  = -O3 -march=native -fwrapv -Wall -Ilib
+CFLAGS  = -O3 -march=native -ffp-contract=off -fwrapv -Wall -Ilib
 LDFLAGS = -lm -lpthread
 
 CORE_SRCS = lib/generator.c lib/layers.c lib/biomenoise.c lib/biomes.c lib/noise.c lib/terrainnoise.c

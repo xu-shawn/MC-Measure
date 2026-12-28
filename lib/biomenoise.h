@@ -134,6 +134,7 @@ STRUCT(BiomeNoise)
     SplineStack ss;
     int nptype;
     int mc;
+    float amp[NP_MAX][9]; // octave amplitudes as floats, 26.4+
 };
 // Overworld biome generator for pre-Beta 1.8
 STRUCT(BiomeNoiseBeta)
@@ -152,6 +153,7 @@ STRUCT(BiomeTree)
     const uint64_t *nodes;
     uint32_t order;
     uint32_t len;
+    int mc;
 };
 
 STRUCT(BlendedNoise)

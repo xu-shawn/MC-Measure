@@ -22,7 +22,6 @@
 #include "stb_image_write.h"
 #include "font.h"
 
-#define MC_VERSION MC_NEWEST
 #define THREADS 18
 #define BG_COLOR 0x000000
 #define SIDE_TEXT VERTICAL
@@ -97,6 +96,7 @@ static const char *BIOME_NAMES[256] = {
     [lush_caves] = "Lush Caves",
     [deep_dark] = "Deep Dark",
     [sulfur_caves] = "Sulfur Caves",
+    [ice_caves] = "Ice Caves",
 };
 
 /* default cubiomes viewer colors */
@@ -157,6 +157,7 @@ static const uint32_t COLORS[256] = {
     [lush_caves] = 0x283c00,
     [deep_dark] = 0x031f29,
     [sulfur_caves] = 0xc8d232,
+    [ice_caves] = 0x37c5c8,
 };
 
 /* biomes that bridge across rivers */
@@ -228,7 +229,7 @@ static int tile_new(int tx, int tz)
 }
 
 static uint64_t g_seed;
-static int g_lb, g_sy;
+static int g_mc = MC_26_3, g_lb, g_sy;
 
 /* the biome tree as a lookup table, based on the JUNO Project genlut.c by bryce219 */
 static const int LUT_AXIS[5] = {0, 1, 2, 3, 5};
@@ -262,7 +263,7 @@ static void *lut_worker(void *arg)
                 np[LUT_AXIS[a]] = (uint64_t)(int64_t)(c ? g_cut[a][c - 1] : g_cut[a][0] - 1);
             }
             np[4] = (uint64_t)(int64_t)-15000;
-            g_lut[i] = (uint8_t)climateToBiome(MC_VERSION, np, NULL);
+            g_lut[i] = (uint8_t)climateToBiome(MC_26_3, np, NULL);
         }
     }
     return NULL;
@@ -333,7 +334,7 @@ static void *gen_worker(void *a)
 {
     (void)a;
     Generator g;
-    setupGenerator(&g, MC_VERSION, g_lb ? LARGE_BIOMES : 0);
+    setupGenerator(&g, g_mc, g_lb ? LARGE_BIOMES : 0);
     applySeed(&g, DIM_OVERWORLD, g_seed);
     size_t i;
     while ((i = atomic_fetch_add(&jobnext, 1)) < jobn)
@@ -469,7 +470,7 @@ static void *map_worker(void *a)
 {
     (void)a;
     Generator g;
-    setupGenerator(&g, MC_VERSION, g_lb ? LARGE_BIOMES : 0);
+    setupGenerator(&g, g_mc, g_lb ? LARGE_BIOMES : 0);
     applySeed(&g, DIM_OVERWORLD, g_seed);
     int *buf = malloc((size_t)g_mw * MAP_ROWS * sizeof(int));
     int r0;
@@ -690,7 +691,7 @@ static int is_num(const char *s)
 
 static void usage(const char *exe)
 {
-    fprintf(stderr, "usage: %s <seed> [x z] [LB] [y] [img|img4|img16] [ring <radius>|box <side>]\n", exe);
+    fprintf(stderr, "usage: %s <seed> [x z] [LB] [26.4] [y] [img|img4|img16] [ring <radius>|box <side>]\n", exe);
     fprintf(stderr, "       %s list <file>\n", exe);
 }
 
@@ -701,10 +702,12 @@ static int measure(int argc, char **argv, const char *exe)
     uint64_t seed = (uint64_t)strtoll(argv[0], NULL, 10);
     int bx = 0, bz = 0, i = 1;
     if (argc >= 3 && is_num(argv[1]) && is_num(argv[2])) { bx = atoi(argv[1]); bz = atoi(argv[2]); i = 3; }
-    int lb = 0, yset = 0, by = 256, img = 0, ring = 0, box = 0;
+    int lb = 0, mc = 0, yset = 0, by = 256, img = 0, ring = 0, box = 0;
     for (; i < argc; i++)
     {
         if (!strcmp(argv[i], "LB") || !strcmp(argv[i], "lb")) lb = 1;
+        else if (!strcmp(argv[i], "26.3")) mc = MC_26_3;
+        else if (!strcmp(argv[i], "26.4") || !strcmp(argv[i], "26.4.1")) mc = MC_26_4;
         else if (!strcmp(argv[i], "img")) img = 1;
         else if (!strcmp(argv[i], "img4")) img = 4;
         else if (!strcmp(argv[i], "img16")) img = 16;
@@ -714,12 +717,12 @@ static int measure(int argc, char **argv, const char *exe)
         else { usage(exe); return 1; }
     }
 
-    g_seed = seed; g_lb = lb; g_sy = by >> 2;
+    g_seed = seed; g_lb = lb; g_mc = mc ? mc : MC_26_3; g_sy = by >> 2;
     int scx = bx >> 2, scz = bz >> 2;
     reset_state();
 
     Generator g;
-    setupGenerator(&g, MC_VERSION, lb ? LARGE_BIOMES : 0);
+    setupGenerator(&g, g_mc, lb ? LARGE_BIOMES : 0);
     applySeed(&g, DIM_OVERWORLD, seed);
 
     /* determine the biome at the given block then step to the nearest 1:4 cell of it. */
@@ -793,10 +796,12 @@ static int measure(int argc, char **argv, const char *exe)
         return 1;
     }
 
-    char nm[64], ys[32] = "";
+    char nm[64], ys[48] = "";
     if (target >= 0 && target < 256 && BIOME_NAMES[target]) snprintf(nm, sizeof nm, "%s%s", BIOME_NAMES[target], lb ? " LB" : "");
     else snprintf(nm, sizeof nm, "id %d%s", target, lb ? " LB" : "");
-    if (yset) snprintf(ys, sizeof ys, "Y=%d | ", by);
+    int new = g_mc >= MC_26_4, n = 0;
+    if (new) n = snprintf(ys, sizeof ys, "26.4 | ");
+    if (yset) snprintf(ys + n, sizeof ys - n, "Y=%d | ", by);
     printf("Biome: %s | %s1:4 Size: %lld | Blocks^2 Size: %lld\n", nm, ys, count, count * 16);
     FILE *out = fopen(RESULTS_FILE, "a");
     if (out)
@@ -805,6 +810,16 @@ static int measure(int argc, char **argv, const char *exe)
             (long long)seed, bx, bz, nm, ys, count, count * 16);
         fclose(out);
     }
+    if (!mc && yset)
+    {
+        setupGenerator(&g, MC_26_4, lb ? LARGE_BIOMES : 0);
+        applySeed(&g, DIM_OVERWORLD, seed);
+        if (getBiomeAt(&g, 1, bx, by, bz) == ice_caves)
+        {
+            fflush(stdout);
+            fprintf(stderr, "Note: this is Ice Caves since Minecraft 26.4, add 26.4 to measure that\n");
+        }
+    }
 
     if (img || ring || box)
     {
@@ -812,7 +827,8 @@ static int measure(int argc, char **argv, const char *exe)
         char base[160], nb[64];
         snprintf(nb, sizeof nb, "%s", nm);
         for (char *c = nb; *c; c++) if (*c == ' ') *c = '_';
-        int n = snprintf(base, sizeof base, "%lld_%s", (long long)seed, nb);
+        n = snprintf(base, sizeof base, "%lld_%s", (long long)seed, nb);
+        if (new) n += snprintf(base + n, sizeof base - n, "_26.4");
         if (yset) snprintf(base + n, sizeof base - n, "_y%d", by);
         if (img)
         {
@@ -823,6 +839,7 @@ static int measure(int argc, char **argv, const char *exe)
             char l1[32], l2[64], l3[64], l4[64], num[32];
             snprintf(l1, sizeof l1, "%lld", (long long)seed);
             n = snprintf(l2, sizeof l2, "%d %d%s", bx, bz, lb ? " [LB]" : "");
+            if (new) n += snprintf(l2 + n, sizeof l2 - n, " [26.4]");
             if (yset) snprintf(l2 + n, sizeof l2 - n, " [Y=%d]", by);
             commas(num, count); snprintf(l3, sizeof l3, "1:4 Size: %s", num);
             commas(num, count * 16); snprintf(l4, sizeof l4, "Blocks^2 Size: %s", num);

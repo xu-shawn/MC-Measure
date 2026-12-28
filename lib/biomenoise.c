@@ -8,6 +8,7 @@
 #include "tables/btree215.h"
 #include "tables/btree262.h"
 #include "tables/btree263.h"
+#include "tables/btree264.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1113,6 +1114,184 @@ float getSpline(const Spline *sp, const float *vals)
     return r;
 }
 
+//==============================================================================
+// Climate in the arithmetic of Minecraft 26.4
+//==============================================================================
+
+// Since 26.4 the climate noises, the shift and the terrain spline are summed in
+// floats (NoiseStack, PerlinNoise, CubicSpline, GradientFunction), where older
+// versions add doubles. The noises themselves are the same, but about one value
+// in 700 comes out one unit (1e-4) apart, which moves the edge of a biome by a
+// cell here and there. This follows the game's order of operations, so it needs
+// -ffp-contract=off: a fused multiply-add rounds differently.
+
+static inline float smoothstepf(float x)
+{
+    return x * x * x * (x * (x * 6.0F - 15.0F) + 10.0F);
+}
+
+static inline float mixf(float t, float a, float b)
+{
+    return a + t * (b - a);
+}
+
+static inline float gradDotf(uint8_t h, float x, float y, float z)
+{
+    static const float g[16][3] = {
+        { 1, 1, 0}, {-1, 1, 0}, { 1,-1, 0}, {-1,-1, 0},
+        { 1, 0, 1}, {-1, 0, 1}, { 1, 0,-1}, {-1, 0,-1},
+        { 0, 1, 1}, { 0,-1, 1}, { 0, 1,-1}, { 0,-1,-1},
+        { 1, 1, 0}, { 0,-1, 1}, {-1, 1, 0}, { 0,-1,-1},
+    };
+    h &= 15;
+    return g[h][0] * x + g[h][1] * y + g[h][2] * z;
+}
+
+static inline double wrapPrecision(double x)
+{
+    if (x >= -16777215.999999996 && x < 16777215.999999996)
+        return x;
+    return x - floor(x / 33554432.0 + 0.5) * 33554432.0;
+}
+
+static float samplePerlinf(const PerlinNoise *noise, double x, double y, double z)
+{
+    x = wrapPrecision(x) + noise->a;
+    y = wrapPrecision(y) + noise->b;
+    z = wrapPrecision(z) + noise->c;
+    double ix = floor(x), iy = floor(y), iz = floor(z);
+    float dx = (float)(x - ix), dy = (float)(y - iy), dz = (float)(z - iz);
+    uint8_t hx = (int) ix, hy = (int) iy, hz = (int) iz;
+    float tx = smoothstepf(dx), ty = smoothstepf(dy), tz = smoothstepf(dz);
+
+    const uint8_t *p = noise->d;
+    uint8_t a = p[hx] + hy, b = p[hx+1] + hy;
+    uint8_t aa = p[a] + hz, ab = p[a+1] + hz;
+    uint8_t ba = p[b] + hz, bb = p[b+1] + hz;
+
+    float v[2];
+    int k;
+    for (k = 0; k < 2; k++)
+    {
+        float z1 = k ? dz - 1.0F : dz;
+        v[k] = mixf(ty,
+            mixf(tx, gradDotf(p[aa+k], dx, dy, z1),
+                     gradDotf(p[ba+k], dx - 1.0F, dy, z1)),
+            mixf(tx, gradDotf(p[ab+k], dx, dy - 1.0F, z1),
+                     gradDotf(p[bb+k], dx - 1.0F, dy - 1.0F, z1)));
+    }
+    return mixf(tz, v[0], v[1]);
+}
+
+static float sampleDoublePerlinf(const DoublePerlinNoise *noise, const float *amp,
+    double x, double y, double z)
+{
+    float v = 0;
+    int i;
+    for (i = 0; i < noise->octA.octcnt; i++)
+    {
+        const PerlinNoise *a = &noise->octA.octaves[i];
+        const PerlinNoise *b = &noise->octB.octaves[i];
+        double f = a->lacunarity, g = f * 1.0181268882175227;
+        v += amp[i] * samplePerlinf(a, x*f, y*f, z*f);
+        v += amp[i] * samplePerlinf(b, x*g, y*g, z*g);
+    }
+    return v;
+}
+
+static float getSplinef(const Spline *sp, const float *vals)
+{
+    if (sp->len == 1)
+        return ((const FixSpline*)sp)->val;
+
+    float f = vals[sp->typ];
+    int n = sp->len - 1, i = 1;
+    if (f <= sp->loc[0] || f >= sp->loc[n])
+    {
+        i = f <= sp->loc[0] ? 0 : n;
+        float v = getSplinef(sp->val[i], vals);
+        return sp->der[i] == 0.0F ? v : v + sp->der[i] * (f - sp->loc[i]);
+    }
+    while (i < n && f >= sp->loc[i])
+        i++;
+    float a = getSplinef(sp->val[i-1], vals);
+    float b = getSplinef(sp->val[i], vals);
+    float w = sp->loc[i] - sp->loc[i-1];
+    float k = (f - sp->loc[i-1]) / w;
+    float p = sp->der[i-1] * w - (b - a);
+    float q = -sp->der[i] * w + (b - a);
+    return mixf(k, a, b) + k * (1.0F - k) * mixf(k, p, q);
+}
+
+// NormalNoise: the amplitudes of a climate noise's octaves as floats. The same
+// for Large Biomes, where only the frequencies differ.
+static void getClimateAmplitudes264(float out[NP_MAX][9])
+{
+    // data/minecraft/worldgen/noise/*.json
+    static const struct { double base; int len; double mod[9]; } np[NP_MAX] = {
+        [NP_TEMPERATURE]     = {1.2453007926713473, 6, {1.5, 0, 1, 0, 0, 0}},
+        [NP_HUMIDITY]        = {0.9494731054427978, 6, {1, 1, 0, 0, 0, 0}},
+        [NP_CONTINENTALNESS] = {0.8880832896205223, 9, {1, 1, 2, 2, 2, 1, 1, 1, 1}},
+        [NP_EROSION]         = {1.063180125160734,  5, {1, 1, 0, 1, 1}},
+        [NP_SHIFT]           = {0.9381732587751005, 4, {1, 1, 1, 0}},
+        [NP_WEIRDNESS]       = {0.9147152149950137, 6, {1, 2, 1, 0, 0, 0}},
+    };
+    int k, i, n;
+    for (k = 0; k < NP_MAX; k++)
+    {
+        double a = np[k].base * (ldexp(1, np[k].len-1) / (ldexp(1, np[k].len) - 1));
+        double amp[9], sum = 0, var = 0;
+        for (i = n = 0; i < np[k].len; i++, a *= 0.5)
+        {
+            if (np[k].mod[i] == 0)
+                continue;
+            amp[n] = a * np[k].mod[i];
+            double dev = 0.2702247831245211 * amp[n];
+            sum += amp[n++];
+            var += dev * dev;
+        }
+        double norm = sum * 0.3333333333333333 / (sqrt(var) * sqrt(2.0));
+        for (i = 0; i < n; i++)
+            out[k][i] = (float)(norm * amp[i]);
+    }
+}
+
+static void sampleClimate264(const BiomeNoise *bn, int64_t *np, int x, int y, int z,
+    uint32_t sample_flags)
+{
+    const DoublePerlinNoise *n = bn->climate;
+    double px = x, pz = z;
+    if (!(sample_flags & SAMPLE_NO_SHIFT))
+    {
+        px += sampleDoublePerlinf(&n[NP_SHIFT], bn->amp[NP_SHIFT], x, 0, z) * 4.0F;
+        pz += sampleDoublePerlinf(&n[NP_SHIFT], bn->amp[NP_SHIFT], z, x, 0) * 4.0F;
+    }
+
+    float t = sampleDoublePerlinf(&n[NP_TEMPERATURE], bn->amp[NP_TEMPERATURE], px, 0, pz);
+    float h = sampleDoublePerlinf(&n[NP_HUMIDITY], bn->amp[NP_HUMIDITY], px, 0, pz);
+    float c = sampleDoublePerlinf(&n[NP_CONTINENTALNESS], bn->amp[NP_CONTINENTALNESS], px, 0, pz);
+    float e = sampleDoublePerlinf(&n[NP_EROSION], bn->amp[NP_EROSION], px, 0, pz);
+    float w = sampleDoublePerlinf(&n[NP_WEIRDNESS], bn->amp[NP_WEIRDNESS], px, 0, pz);
+    float d = 0;
+
+    if (!(sample_flags & SAMPLE_NO_DEPTH))
+    {
+        float np_param[] = {
+            c, e, (fabsf(fabsf(w) - 0.6666667F) - 0.33333334F) * -3.0F, w,
+        };
+        int64_t by = (int64_t)y * 4;
+        by = by < -64 ? -64 : by > 320 ? 320 : by;
+        d = (1.5F + (float)(by + 64) * -0.0078125F) + (-0.50375F + getSplinef(bn->sp, np_param));
+    }
+
+    np[NP_TEMPERATURE]     = (int64_t)(t * 10000.0F);
+    np[NP_HUMIDITY]        = (int64_t)(h * 10000.0F);
+    np[NP_CONTINENTALNESS] = (int64_t)(c * 10000.0F);
+    np[NP_EROSION]         = (int64_t)(e * 10000.0F);
+    np[NP_DEPTH]           = (int64_t)(d * 10000.0F);
+    np[NP_WEIRDNESS]       = (int64_t)(w * 10000.0F);
+}
+
 void initBiomeNoise(BiomeNoise *bn, int mc)
 {
     SplineStack *ss = &bn->ss;
@@ -1138,6 +1317,8 @@ void initBiomeNoise(BiomeNoise *bn, int mc)
 
     bn->sp = sp;
     bn->mc = mc;
+    if (mc >= MC_26_4)
+        getClimateAmplitudes264(bn->amp);
 }
 
 
@@ -1151,6 +1332,17 @@ int sampleBiomeNoise(const BiomeNoise *bn, int64_t *np, int x, int y, int z,
             memset(np, 0, NP_MAX*sizeof(*np));
         int64_t id = (int64_t) (10000.0 * sampleClimatePara(bn, np, x, z));
         return (int) id;
+    }
+
+    if (bn->mc >= MC_26_4)
+    {
+        int64_t q[NP_MAX];
+        sampleClimate264(bn, q, x, y, z, sample_flags);
+        if (np)
+            memcpy(np, q, sizeof(q));
+        if (sample_flags & SAMPLE_NO_BIOME)
+            return none;
+        return climateToBiome(bn->mc, (const uint64_t*)q, dat);
     }
 
     float t = 0, h = 0, c = 0, e = 0, d = 0, w = 0;
@@ -1393,7 +1585,8 @@ uint64_t get_np_dist(const uint64_t np[6], const BiomeTree *bt, int idx)
     for (i = 0; i < 6; i++)
     {
         idx = (node >> 8*i) & 0xFF;
-        a = np[i] - bt->param[2*idx + 1];
+        // MC-262252, see Climate.Parameter#distance
+        a = np[i] - bt->param[2*idx + 1] + (bt->mc >= MC_26_4);
         b = bt->param[2*idx + 0] - np[i];
         d = (int64_t)a > 0 ? a : (int64_t)b > 0 ? b : 0;
         d = d * d;
@@ -1453,40 +1646,46 @@ int climateToBiome(int mc, const uint64_t np[6], uint64_t *dat)
 {
     static const BiomeTree btree18 = {
         btree18_steps, &btree18_param[0][0], btree18_nodes, btree18_order,
-        sizeof(btree18_nodes) / sizeof(uint64_t)
+        sizeof(btree18_nodes) / sizeof(uint64_t), MC_1_18
     };
     static const BiomeTree btree192 = {
         btree192_steps, &btree192_param[0][0], btree192_nodes, btree192_order,
-        sizeof(btree192_nodes) / sizeof(uint64_t)
+        sizeof(btree192_nodes) / sizeof(uint64_t), MC_1_19_2
     };
     static const BiomeTree btree19 = {
         btree19_steps, &btree19_param[0][0], btree19_nodes, btree19_order,
-        sizeof(btree19_nodes) / sizeof(uint64_t)
+        sizeof(btree19_nodes) / sizeof(uint64_t), MC_1_19_4
     };
     static const BiomeTree btree20 = {
         btree20_steps, &btree20_param[0][0], btree20_nodes, btree20_order,
-        sizeof(btree20_nodes) / sizeof(uint64_t)
+        sizeof(btree20_nodes) / sizeof(uint64_t), MC_1_20_6
     };
     static const BiomeTree btree21wd = {
         btree21wd_steps, &btree21wd_param[0][0], btree21wd_nodes, btree21wd_order,
-        sizeof(btree21wd_nodes) / sizeof(uint64_t)
+        sizeof(btree21wd_nodes) / sizeof(uint64_t), MC_1_21_4
     };
     static const BiomeTree btree215 = {
         btree215_steps, &btree215_param[0][0], btree215_nodes, btree215_order,
-        sizeof(btree215_nodes) / sizeof(uint64_t)
+        sizeof(btree215_nodes) / sizeof(uint64_t), MC_1_21_5
     };
     static const BiomeTree btree262 = {
         btree262_steps, &btree262_param[0][0], btree262_nodes, btree262_order,
-        sizeof(btree262_nodes) / sizeof(uint64_t)
+        sizeof(btree262_nodes) / sizeof(uint64_t), MC_26_2
     };
     static const BiomeTree btree263 = {
         btree263_steps, &btree263_param[0][0], btree263_nodes, btree263_order,
-        sizeof(btree263_nodes) / sizeof(uint64_t)
+        sizeof(btree263_nodes) / sizeof(uint64_t), MC_26_3
+    };
+    static const BiomeTree btree264 = {
+        btree264_steps, &btree264_param[0][0], btree264_nodes, btree264_order,
+        sizeof(btree264_nodes) / sizeof(uint64_t), MC_26_4
     };
 
     const BiomeTree *bt;
     int idx;
-    if (mc >= MC_26_3)
+    if (mc >= MC_26_4)
+        bt = &btree264;
+    else if (mc >= MC_26_3)
         bt = &btree263;
     else if (mc >= MC_26_2)
         bt = &btree262;
