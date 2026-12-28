@@ -48,7 +48,7 @@ What 26.4 changed:
 
 - Ice Caves are new. They can only be measured with `26.4`. If you measure a spot that is Ice Caves in 26.4 without it, a note tells you so.
 - Dripstone Caves and Sulfur Caves only generate up to a humidity of 0.7, so they can be a lot smaller than in 26.3.
-- The game adds up its climate noise in floats instead of doubles, and the upper end of a biome's climate range no longer belongs to it. Because of this any biome can be a few cells bigger or smaller than in 26.3.
+- The game adds up its climate noise in floats instead of doubles, and the upper end of a biome's climate range no longer belongs to it. Because of this most sizes change a little, typically by 0.03% (the median of 600 random patches is 7 cells, in Large Biomes 53). Now and then a narrow connection opens or closes, and then the size changes a lot.
 
 Every cell is looked up on its own. In a real world the game keeps the last biome it found when two are exactly equally near, so there a few cells can differ, depending on the order the chunks were generated in.
 
