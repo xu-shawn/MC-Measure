@@ -9,13 +9,15 @@ Also, because of this no border tolerance is needed leading to much more accurat
 
 Settings to adjust in the #defines before compiling:
 
-    THREADS     Worker threads, adjust for your PC
+    THREADS     Worker threads, 0 (default) for as many as your PC has
     BG_COLOR    Background color of the images, 0x000000 for black (default), 0xFFFFFF for white, or any other hex code you'd like
     SIDE_TEXT   VERTICAL (default), turns the height label to read upward inside its bracket, HORIZONTAL keeps it flat
 
 MSYS2/MinGW on Windows, or Linux:
 
     make
+
+`make check` compares the fast way biomes are looked up (fast.c) with cubiomes, cell by cell, on random places in random worlds. It takes a minute or two and should end with 0 differences.
 
 ## Usage
 
@@ -63,6 +65,8 @@ Both have the seed and coords in the top left, the size in the top right, and th
 
 Scale for both is 1:4 (a pixel per 4 blocks) by default with a 256 block border on all sides. If that would be over 8192 pixels across (`IMG_MAX`) the scale changes to 1:16, or 1:64 if the image goes above 8192 pixels in 1:16 scale.
 
+At 1:16 and 1:64 a pixel is the biome of the cell in its middle, without the small local distortion of the biome borders.
+
 Use the `img4` flag to generate the entire image in 1:4 scale no matter the size, and `img16` to only generate with 1:16 scale.
 
 LB, 26.4 and Y levels go in the file names (`_LB`, `_26.4`, `_y-64`).
@@ -79,7 +83,7 @@ So a .txt file for batch measuring can use any of these formats for example:
     -3677363685801260643 -8820998 -13743929 -64
     1106500446090561476 -187465 -105160 LB ring 5000
 
-Lines that don't start with a seed are skipped.
+Lines that don't start with a seed are skipped. Several lines are measured at the same time, but the results are always written in the order of the file.
 
 ## Examples:
 
