@@ -24,10 +24,10 @@ theorem Est.Of.abs {s : Est} {x X : Rat} (h : s.Of x X) : ab x ≤ s.m + s.e := 
 
 /-- a number that is rounded to a float -/
 def Est.round (s : Est) : Est := ⟨s.m, s.e + (u * (s.m + s.e) + speck)⟩
-theorem Est.Of.wide {s : Est} {x X r : Rat} (h : s.Of x X) (hr : r = x ∨ Rounds x r) (hs : s.m + s.e ≤ 16777216) : s.round.Of r X := by
+theorem Est.Of.wide {s : Est} {x X r : Rat} (h : s.Of x X) (hr : r = x ∨ Rounds x r) (hs : s.m + s.e ≤ 4294967296) : s.round.Of r X := by
   refine ⟨h.most, ?_⟩
   have a := h.abs
-  have b := near_of_exact hr (Rat.le_trans a hs)
+  have b := near_of_exact hr (by grind)
   have c := Rat.mul_le_mul_of_nonneg_left a (Rat.le_of_lt u_pos)
   have := ab_via r x X; have := h.off; unfold Est.round; dsimp only; grind
 

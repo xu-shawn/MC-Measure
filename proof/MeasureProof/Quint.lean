@@ -195,8 +195,8 @@ def coPre (s d1 d2 : Rat) (b : Nat → Rat) (l : Nat) : Est :=
     | _ => ⟨0, 0⟩).tight (b l)
 def coEst (q s d1 d2 : Rat) (b : Nat → Rat) (l : Nat) : Est := if l = 0 then ⟨b 0, 0⟩ else ((coPre s d1 d2 b l).round.mul (Est.just (part5 q l)).round).round
 
-def Est.fits (s : Est) : Bool := decide (s.m + s.e ≤ 16777216)
-/-- no number is over 2^24 -/
+def Est.fits (s : Est) : Bool := decide (s.m + s.e ≤ 4294967296)
+/-- no number is over 2^32 -/
 def coFits (q s d1 d2 : Rat) (b : Nat → Rat) : Bool :=
   (Est.just d1).fits && (Est.just d2).fits && (Est.just (2 * s)).fits && (Est.just (30 * s)).fits && (Est.just (6 * s)).fits && (coMid s 2).fits && (coMid s 4).fits &&
   [1, 2, 3, 4].all fun l => (coPre s d1 d2 b l).fits && ((coPre s d1 d2 b l).round.mul (Est.just (part5 q l)).round).fits
@@ -215,7 +215,7 @@ theorem through5_off {q s d1 d2 : Rat} {b : Nat → Rat} {g c : Nat → Rat} (hq
     intro l
     have : 0 ≤ part5 q l := by unfold part5; rcases hq with rfl | rfl <;> split <;> decide +kernel
     rw [ab_of_nonneg this]; exact Rat.le_refl
-  have small : ∀ l, (Est.just (part5 q l)).m + (Est.just (part5 q l)).e ≤ 16777216 := by
+  have small : ∀ l, (Est.just (part5 q l)).m + (Est.just (part5 q l)).e ≤ 4294967296 := by
     intro l; unfold Est.just part5; dsimp only
     rcases hq with rfl | rfl <;> split <;> decide +kernel
   have A1 := (Est.Of.just h1).wide (Or.inr i1) f1; have A2 := (Est.Of.just h2).wide (Or.inr i2) f2

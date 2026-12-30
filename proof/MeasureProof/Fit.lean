@@ -177,29 +177,34 @@ theorem through2_near {f g : Nat → Nat → Rat} {e x z : Rat} {R : Nat} (hR : 
 
 /-! ## The value -/
 
-/-- one step, for places up to 2 -/
-def stepEst (y c : Est) : Est := ((y.mul (Est.just 2)).round.plus c).round
-def stepFits (y c : Est) : Bool := (y.mul (Est.just 2)).fits && ((y.mul (Est.just 2)).round.plus c).fits
-def rowEst (c : Nat → Est) : Est := stepEst (stepEst (stepEst (stepEst (c 4) (c 3)) (c 2)) (c 1)) (c 0)
-def rowFits (c : Nat → Est) : Bool := stepFits (c 4) (c 3) && stepFits (stepEst (c 4) (c 3)) (c 2) && stepFits (stepEst (stepEst (c 4) (c 3)) (c 2)) (c 1) &&
-  stepFits (stepEst (stepEst (stepEst (c 4) (c 3)) (c 2)) (c 1)) (c 0)
-def polyEst (c : Nat → Nat → Est) : Est :=
-  let r := fun l => rowEst (c l)
-  stepEst (stepEst (stepEst (stepEst (stepEst ⟨0, 0⟩ (r 4)) (r 3)) (r 2)) (r 1)) (r 0)
-def polyFits (c : Nat → Nat → Est) : Bool :=
-  let r := fun l => rowEst (c l)
-  rowFits (c 0) && rowFits (c 1) && rowFits (c 2) && rowFits (c 3) && rowFits (c 4) && stepFits ⟨0, 0⟩ (r 4) && stepFits (stepEst ⟨0, 0⟩ (r 4)) (r 3) &&
-  stepFits (stepEst (stepEst ⟨0, 0⟩ (r 4)) (r 3)) (r 2) && stepFits (stepEst (stepEst (stepEst ⟨0, 0⟩ (r 4)) (r 3)) (r 2)) (r 1) &&
-  stepFits (stepEst (stepEst (stepEst (stepEst ⟨0, 0⟩ (r 4)) (r 3)) (r 2)) (r 1)) (r 0)
+section
+-- places are up to `X`
+variable (X : Rat)
 
-theorem step_off {s t : Est} {y Y x c C r : Rat} (hx : ab x ≤ 2) (hy : s.Of y Y) (hc : t.Of c C) (hf : stepFits s t = true) (h : step all y x c r) : (stepEst s t).Of r (Y * x + C) := by
+/-- one step -/
+def stepEst (y c : Est) : Est := ((y.mul (Est.just X)).round.plus c).round
+def stepFits (y c : Est) : Bool := (y.mul (Est.just X)).fits && ((y.mul (Est.just X)).round.plus c).fits
+def rowEst (c : Nat → Est) : Est := stepEst X (stepEst X (stepEst X (stepEst X (c 4) (c 3)) (c 2)) (c 1)) (c 0)
+def rowFits (c : Nat → Est) : Bool := stepFits X (c 4) (c 3) && stepFits X (stepEst X (c 4) (c 3)) (c 2) && stepFits X (stepEst X (stepEst X (c 4) (c 3)) (c 2)) (c 1) &&
+  stepFits X (stepEst X (stepEst X (stepEst X (c 4) (c 3)) (c 2)) (c 1)) (c 0)
+def polyEst (c : Nat → Nat → Est) : Est :=
+  let r := fun l => rowEst X (c l)
+  stepEst X (stepEst X (stepEst X (stepEst X (stepEst X ⟨0, 0⟩ (r 4)) (r 3)) (r 2)) (r 1)) (r 0)
+def polyFits (c : Nat → Nat → Est) : Bool :=
+  let r := fun l => rowEst X (c l)
+  rowFits X (c 0) && rowFits X (c 1) && rowFits X (c 2) && rowFits X (c 3) && rowFits X (c 4) && stepFits X ⟨0, 0⟩ (r 4) && stepFits X (stepEst X ⟨0, 0⟩ (r 4)) (r 3) &&
+  stepFits X (stepEst X (stepEst X ⟨0, 0⟩ (r 4)) (r 3)) (r 2) && stepFits X (stepEst X (stepEst X (stepEst X ⟨0, 0⟩ (r 4)) (r 3)) (r 2)) (r 1) &&
+  stepFits X (stepEst X (stepEst X (stepEst X (stepEst X ⟨0, 0⟩ (r 4)) (r 3)) (r 2)) (r 1)) (r 0)
+end
+
+theorem step_off {s t : Est} {X y Y x c C r : Rat} (hx : ab x ≤ X) (hy : s.Of y Y) (hc : t.Of c C) (hf : stepFits X s t = true) (h : step all y x c r) : (stepEst X s t).Of r (Y * x + C) := by
   obtain ⟨p, h1, h2⟩ := h
   unfold stepFits Est.fits at hf
   rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at hf
   exact (((hy.mul (Est.Of.just hx)).wide h1 hf.1).plus hc).wide (Or.inr h2.near) hf.2
 
-theorem row_off {e : Nat → Est} {c C : Nat → Rat} {x r : Rat} (hx : ab x ≤ 2) (hc : ∀ k < 5, (e k).Of (c k) (C k)) (hf : rowFits e = true) (h : row all c x r) :
-    (rowEst e).Of r (sum 5 fun k => C k * power x k) := by
+theorem row_off {e : Nat → Est} {c C : Nat → Rat} {X x r : Rat} (hx : ab x ≤ X) (hc : ∀ k < 5, (e k).Of (c k) (C k)) (hf : rowFits X e = true) (h : row all c x r) :
+    (rowEst X e).Of r (sum 5 fun k => C k * power x k) := by
   obtain ⟨a, h1, b, h2, d, h3, h4⟩ := h
   unfold rowFits at hf
   simp only [Bool.and_eq_true] at hf
@@ -208,12 +213,12 @@ theorem row_off {e : Nat → Est} {c C : Nat → Rat} {x r : Rat} (hx : ab x ≤
   rwa [show (((C 4 * x + C 3) * x + C 2) * x + C 1) * x + C 0 = C 0 * 1 + C 1 * (1 * x) + C 2 * (1 * x * x) + C 3 * (1 * x * x * x) + C 4 * (1 * x * x * x * x) by grind] at this
 
 /-- **The value of the polynomial for a cell** -/
-theorem poly_off {e : Nat → Nat → Est} {c C : Nat → Nat → Rat} {x z r : Rat} (hx : ab x ≤ 2) (hz : ab z ≤ 2) (hc : ∀ l < 5, ∀ k < 5, (e l k).Of (c l k) (C l k)) (hf : polyFits e = true)
-    (h : poly all c x z r) : (polyEst e).Of r (powers C x z) := by
+theorem poly_off {e : Nat → Nat → Est} {c C : Nat → Nat → Rat} {X x z r : Rat} (hx : ab x ≤ X) (hz : ab z ≤ X) (hc : ∀ l < 5, ∀ k < 5, (e l k).Of (c l k) (C l k)) (hf : polyFits X e = true)
+    (h : poly all c x z r) : (polyEst X e).Of r (powers C x z) := by
   obtain ⟨y4, h1, r4, h2, y3, h3, r3, h4, y2, h5, r2, h6, y1, h7, r1, h8, y0, h9, h10⟩ := h
   unfold polyFits at hf
   simp only [Bool.and_eq_true] at hf
-  have R : ∀ l (hl : l < 5) y, rowFits (e l) = true → row all (c l) x y → (rowEst (e l)).Of y (sum 5 fun k => C l k * power x k) := fun l hl y f h => row_off hx (hc l hl) f h
+  have R : ∀ l (hl : l < 5) y, rowFits X (e l) = true → row all (c l) x y → (rowEst X (e l)).Of y (sum 5 fun k => C l k * power x k) := fun l hl y f h => row_off hx (hc l hl) f h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨f0, f1⟩, f2⟩, f3⟩, f4⟩, g4⟩, g3⟩, g2⟩, g1⟩, g0⟩ := hf
   have z0 : Est.Of ⟨0, 0⟩ 0 0 := ⟨by rw [ab_zero]; exact Rat.le_refl, by rw [show (0 : Rat) - 0 = 0 by grind, ab_zero]; exact Rat.le_refl⟩
   have := step_off hz (step_off hz (step_off hz (step_off hz (step_off hz z0 (R 4 (by omega) _ f4 h1) g4 h2) (R 3 (by omega) _ f3 h3) g3 h4) (R 2 (by omega) _ f2 h5) g2 h6) (R 1 (by omega) _ f1 h7) g1 h8)

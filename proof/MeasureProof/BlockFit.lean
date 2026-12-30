@@ -134,7 +134,7 @@ theorem table_round {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 
   have pE : ab (p * E) ≤ (1002 / 1000 * (a * k) + speck) * E := by rw [ab_mul, ab_of_nonneg E0]; exact Rat.mul_le_mul_of_nonneg_right p1 E0
   have big : (1002 / 1000 * (a * k) + speck) * E ≤ 16777216 := by
     have := mul_le (show 0 ≤ 1002 / 1000 * (a * k) + speck by grind) (show (0 : Rat) ≤ 10830 by decide +kernel) (show _ ≤ (1 : Rat) by grind) E1; grind
-  have e3 := near_of_exact h3 (Rat.le_trans pE big)
+  have e3 := near_of_exact h3 (by grind)
   have m3 := Rat.mul_le_mul_of_nonneg_left pE (Rat.le_of_lt U)
   -- the three errors
   have t1 : ab (a * E * (c - k)) ≤ a * E * (u * k + speck) := by rw [ab_mul_nonneg (Rat.mul_nonneg a0 E0)]; exact Rat.mul_le_mul_of_nonneg_left e1 (Rat.mul_nonneg a0 E0)
