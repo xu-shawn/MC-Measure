@@ -129,44 +129,49 @@ theorem newBlocks_spec {want begun : Row} {k : Nat} (h1 : want.getLsbD k = true)
 
 /-! ## Tiles are right -/
 
-/-- all that a tile needs, except the ranges -/
-structure Setting (F : Floats) (n : Nat) (t : Target) (w : Climate) : Prop where
+/-- how the measurement is set up -/
+structure Setting (F : Floats) (n : Nat) (t : Target) : Prop where
   /-- vectors have 4 or 8 lanes -/
   lanes : n = 4 ∨ n = 8
   /-- the target is what `plan_init` makes for the biome: the number of its cave, or a plan with the climate values in some order -/
   leaf : t.Leaf
   plan : t.leaf = none → ∃ ax, Order t.biome ax ∧ t.plan = planInit F t.biome ax
+
+/-- what has to be right about the numbers in a tile -/
+structure TileOk (F : Floats) (t : Target) (w : Climate) (tx tz : Int) (r : Views) : Prop where
   /-- the climate values are floats and at most 10^6, like the depth -/
-  values : ∀ x z, Values F (fun a => w.value a x z) (w.depth x z)
+  values : ∀ c : Cell, c.InTile → Values F (fun a => w.tileValue tx tz a c) (w.tileDepth tx tz c)
   /-- `target_init` only says that there are no caves where that is right -/
-  air : t.depth = false → ∀ x z, NoCaves (w.np x z)
+  air : t.depth = false → ∀ c : Cell, c.InTile → NoCaves (w.np (cx tx c.1) (cx tz c.2))
+  /-- the climate of each cell is in all of its ranges -/
+  sound : r.Sound (w.tileValue tx tz) (w.tileDepth tx tz)
 
 variable {F : Floats} {n : Nat} {t : Target} {w : Climate}
 
-theorem tileCell_spec (h : Setting F n t w) {tx tz : Int} {r : Views} (hr : r.Sound (w.tileValue tx tz) (w.tileDepth tx tz)) {i j : Nat} (hi : i < 64) (hj : j < 64) :
+theorem tileCell_spec (h : Setting F n t) {tx tz : Int} {r : Views} (hr : TileOk F t w tx tz r) {i j : Nat} (hi : i < 64) (hj : j < 64) :
     tileCell F n t r (w.tileValue tx tz) (w.tileDepth tx tz) i j = exactState t.biome (w.np (cx tx i) (cx tz j)) := by
   have hc : vector n i j (i % n) = (i, j) := by
     unfold vector; rw [Nat.div_add_mod']
   have hb : (vector n i j (i % n)).block = blockOf i j := by rw [hc]; rfl
   have hn : i % n < n := Nat.mod_lt _ (by rcases h.lanes with h | h <;> omega)
   have hv : Values F (fun a => w.tileValue tx tz a (vector n i j (i % n))) (w.tileDepth tx tz (vector n i j (i % n))) := by
-    rw [hc]; exact h.values _ _
+    rw [hc]; exact hr.values (i, j) ⟨hi, hj⟩
   have ha : t.depth = false → NoCaves (npOf (fun a => w.tileValue tx tz a (vector n i j (i % n))) (w.tileDepth tx tz (vector n i j (i % n)))) := by
-    rw [hc]; exact fun hd => h.air hd _ _
+    rw [hc]; exact fun hd => hr.air hd (i, j) ⟨hi, hj⟩
   have := cellAt_spec (F := F) (t := t) (r := r) (v := w.tileValue tx tz) (dep := w.tileDepth tx tz) (n := n) (b := blockOf i j)
-    (c := vector n i j) (k := i % n) (fun hl => by obtain ⟨ax, h1, h2⟩ := h.plan hl; rw [h2]; exact plan_ok F t.biome h1) h.leaf hr hn
+    (c := vector n i j) (k := i % n) (fun hl => by obtain ⟨ax, h1, h2⟩ := h.plan hl; rw [h2]; exact plan_ok F t.biome h1) h.leaf hr.sound hn
     (by rw [hc]; exact ⟨hi, hj⟩) hb hv ha
   unfold tileCell
   dsimp only
   rw [hc] at this
   split
   · rename_i h1
-    exact askExact_eq (h.values _ _).fits fun hd => h.air hd _ _
+    exact askExact_eq (hr.values (i, j) ⟨hi, hj⟩).fits fun hd => hr.air hd (i, j) ⟨hi, hj⟩
   · rename_i h1
     exact this.resolve_right h1
 
 /-- **`tile_start` and `tile_blocks` do what the flood fill needs**, with the exact states of the cells -/
-theorem tileAsker_ok (h : Setting F n t w) {tx tz : Int} {r : Views} (hr : r.Sound (w.tileValue tx tz) (w.tileDepth tx tz)) :
+theorem tileAsker_ok (h : Setting F n t) {tx tz : Int} {r : Views} (hr : TileOk F t w tx tz r) :
     Nonempty ((tileAsker F n t r (w.tileValue tx tz) (w.tileDepth tx tz)).Ok
       (tileOf (fun x z => exactState t.biome (w.np x z) == 2) tx tz) (tileOf (fun x z => exactState t.biome (w.np x z) != 0) tx tz)) := by
   have out_spec : ∀ (s : Asked) (want : Row), (∀ k, want.getLsbD k = true → ((s.begun &&& ~~~(slowBlocks F t r)) ||| s.asked).getLsbD k = false) →
@@ -207,15 +212,15 @@ theorem tileAsker_ok (h : Setting F n t w) {tx tz : Int} {r : Views} (hr : r.Sou
     rw [write_spec hi hj, write_spec hi hj, ho]
     exact ⟨rfl, rfl⟩
 
-/-- **The measurement is right**, if the ranges are. All calculations are in single precision (`single`). `w` is the climate of
-the world in cubiomes, and `t` is the biome at the start with its plan. For every tile there are ranges `views tx tz` that have the climate of each cell in them (`Views.Sound`).
+/-- **The measurement is right**, if the ranges are, see `measure_right` in Measure.lean for that. All calculations are in single precision (`single`). `w` is the climate of
+the world in cubiomes, and `t` is the biome at the start with its plan. For every tile that the fill can come to there are ranges `views tx tz` that have the climate of each cell in them (`TileOk`).
 
 Then, whatever order the workers do their steps in: when a measurement is done and wasn't cut off at `MAX_CELLS`, its count is
 the number of cells that have the biome (2 in `exactState`) and can be reached from the start by going from cell to cell to one
 of the 4 next to it, through cells with the biome or with a river that it bridges (not 0). `l` is a list of these cells, all of
 them and each of them once. -/
-theorem measure_correct (h : Setting single n t w) {views : Int → Int → Views}
-    (hr : ∀ tx tz, (views tx tz).Sound (w.tileValue tx tz) (w.tileDepth tx tz)) {x0 z0 : Int} (hs : climateToBiome (w.np x0 z0) = t.biome)
+theorem measure_correct (h : Setting single n t) {views : Int → Int → Views} {x0 z0 : Int}
+    (hr : ∀ tx tz, Touched (fun x z => exactState t.biome (w.np x z) != 0) x0 z0 tx tz → TileOk single t w tx tz (views tx tz)) (hs : climateToBiome (w.np x0 z0) = t.biome)
     {p : Patch} (run : Runs (fun tx tz => tileAsker single n t (views tx tz) (w.tileValue tx tz) (w.tileDepth tx tz)) x0 z0 p)
     (hd : p.done) (hc : p.capped = false) :
     ∃ l : List (Int × Int), l.Nodup ∧
@@ -223,30 +228,7 @@ theorem measure_correct (h : Setting single n t w) {views : Int → Int → View
       p.count = l.length := by
   have h2 : exactState t.biome (w.np x0 z0) = 2 := by unfold exactState stateOf; rw [ite_eq_left hs]
   obtain ⟨l, h3, h4, h5⟩ := count_correct (cnt := fun x z => exactState t.biome (w.np x z) == 2) (pas := fun x z => exactState t.biome (w.np x z) != 0)
-    (by rw [h2]; rfl) (fun tx tz => tileAsker_ok h (hr tx tz)) run hd hc
+    (by rw [h2]; rfl) (fun tx tz ht => tileAsker_ok h (hr tx tz ht)) run hd hc
   exact ⟨l, h3, fun x z => by rw [h4 x z, beq_iff_eq], h5⟩
-
-/-! ## The assumptions can be met
-
-Nothing would be proven if they contradicted each other. -/
-
-/-- every climate has ranges that are right: as wide as possible, and then cubiomes is asked for everything -/
-theorem views_exist (h : Setting F n t w) (tx tz : Int) : ∃ r : Views, r.Sound (w.tileValue tx tz) (w.tileDepth tx tz) := by
-  have wide : ∀ a < 5, ∀ c : Cell, (⟨-FAR, FAR⟩ : Span).has (w.tileValue tx tz a c) := by
-    intro a ha c
-    have := (h.values (cx tx c.1) (cx tz c.2)).small a ha
-    unfold Span.has FAR Climate.tileValue; dsimp only; grind
-  have deep : ∀ c : Cell, (⟨-FAR, FAR⟩ : Span).hasInt (w.tileDepth tx tz c) := by
-    intro c
-    have := (h.values (cx tx c.1) (cx tz c.2)).depth
-    have e1 : trunc FAR = 100000000 := trunc_int 100000000
-    have e2 : trunc (-FAR) = -100000000 := trunc_int (-100000000)
-    unfold Span.hasInt Climate.tileDepth; dsimp only; omega
-  exact ⟨{ block := fun _ _ => ⟨-FAR, FAR⟩, rough := fun _ _ => ⟨-FAR, FAR⟩, coarse := fun _ _ => ⟨-FAR, FAR⟩, fine := fun _ => false
-           value := w.tileValue tx tz, all := fun _ _ => ⟨-FAR, FAR⟩, steps := [], stage := fun _ _ _ => ⟨-FAR, FAR⟩
-           blockDepth := fun _ _ => ⟨-FAR, FAR⟩, stageDepth := fun _ _ _ => ⟨-FAR, FAR⟩ },
-    { block := fun a ha c _ => wide a ha c, rough := fun a ha c _ => wide a ha c, coarse := fun a ha c _ => wide a ha c
-      all := fun a ha c _ => ⟨wide a ha c, wide a ha c⟩, steps := (fun _ h => nomatch h), stage := fun _ _ a ha c _ => wide a ha c
-      blockDepth := fun _ c _ _ => deep c, stageDepth := fun _ _ _ c _ _ => deep c }⟩
 
 end MeasureProof

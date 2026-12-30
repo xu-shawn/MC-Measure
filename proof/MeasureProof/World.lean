@@ -3,8 +3,8 @@ import MeasureProof.Tables
 
 /-! # A world, and its climate without rounding
 
-`exactPlace` is where the shift moves a cell to and `exact` a climate value there, both without any rounding. `game_off_exact` says how far cubiomes can be
-from that. tile.c is compared with the same numbers. -/
+`placeX` and `placeZ` are where the shift moves a cell to and `exact` a climate value there, all without any rounding. `game_value` says how far cubiomes can
+be from that. tile.c is compared with the same numbers. -/
 
 namespace MeasureProof
 
@@ -68,9 +68,9 @@ def World.exact (w : World) (a : Nat) (X Z : Rat) : Rat := sum (2 * w.k.n a) fun
 /-- the octaves of both halves in cubiomes' order -/
 def pairs (o : Nat → Pitch) (p : Nat → Perlin) : Nat → Pair2 := fun j => ⟨(o j).lac, (o j).ampf, p (2 * j), p (2 * j + 1)⟩
 
-/-- `px` and `pz` for a cell, and the climate values as they are before they are rounded towards 0 -/
+/-- `px` and `pz` for a cell, and the climate values. Times 10000 they are what is rounded towards 0 -/
 def World.gamePlace (w : World) (x z : Int) : Can (Rat × Rat) := MeasureProof.gamePlace all (pairs w.k.shift w.shift) w.k.ns x z
-def World.gameValue (w : World) (a : Nat) (p : Rat × Rat) : Can Rat := MeasureProof.gameValue all (pairs (w.k.oct a) (w.oct a)) (w.k.n a) p
+def World.gameFloat (w : World) (a : Nat) (p : Rat × Rat) : Can Rat := MeasureProof.gameFloat all (pairs (w.k.oct a) (w.oct a)) (w.k.n a) p
 
 /-- how far out a cell can be: 2^24 cells are 67 million blocks, more than twice as far as the world border -/
 def reach : Rat := 16777216
@@ -78,7 +78,9 @@ def reach : Rat := 16777216
 /-- the shift in cubiomes, and the place -/
 def shiftEst (k : Consts) : Est := ((estSum (gameTerm 4 reach 0 k.shift) (2 * k.ns)).times 4).round
 def placeEst (k : Consts) : Rat := (shiftEst k).e + (reach + 21) * u2
-def gameEst (k : Consts) (a : Nat) : Est := ((estSum (gameTerm 10000 (reach + 20) (placeEst k) (k.oct a)) (2 * k.n a)).times 10000).round
+/-- a climate value, and the same times 10000 -/
+def floatEst (k : Consts) (a : Nat) : Est := estSum (gameTerm 10000 (reach + 20) (placeEst k) (k.oct a)) (2 * k.n a)
+def gameEst (k : Consts) (a : Nat) : Est := ((floatEst k a).times 10000).round
 
 /-- what is checked about the numbers, for cubiomes -/
 structure Consts.Game (k : Consts) : Prop where
@@ -147,9 +149,8 @@ theorem game_place {w : World} (hw : w.Ok) (hk : w.k.Game) {x z : Int} (hx : ab 
 
 /-- **How far a climate value in cubiomes can be from the exact one** -/
 theorem game_value {w : World} (hw : w.Ok) (hk : w.k.Game) {x z : Int} (hx : ab x ≤ reach) (hz : ab z ≤ reach) {p : Rat × Rat} (hp : w.gamePlace x z p) {a : Nat} (ha : a < 5)
-    {v : Rat} (h : w.gameValue a p v) : (gameEst w.k a).Of v (w.exact a (w.placeX x z) (w.placeZ x z)) := by
+    {s v : Rat} (h1 : w.gameFloat a p s) (h2 : all.mul s 10000 v) : (gameEst w.k a).Of v (w.exact a (w.placeX x z) (w.placeZ x z)) ∧ ab s ≤ (floatEst w.k a).m + (floatEst w.k a).e := by
   obtain ⟨⟨x1, x2⟩, z1, z2⟩ := game_place hw hk hx hz hp
-  obtain ⟨s, h1, h2⟩ := h
   have hq : ∀ j < w.k.n a, (pairs (w.k.oct a) (w.oct a) j).f = (w.k.oct a j).lac ∧ (pairs (w.k.oct a) (w.oct a) j).amp = (w.k.oct a j).ampf ∧ (pairs (w.k.oct a) (w.oct a) j).p.Ok ∧
       (pairs (w.k.oct a) (w.oct a) j).q.Ok := fun j _ => ⟨rfl, rfl, hw.oct _ _, hw.oct _ _⟩
   have V := double_off (b := reach + 20) (e := placeEst w.k) (c := 10000) (by decide +kernel) (hk.oct a ha) hq (fun p f => p.exact f (w.placeX x z) (w.placeZ x z))
@@ -161,7 +162,7 @@ theorem game_value {w : World} (hw : w.Ok) (hk : w.k.Game) {x z : Int} (hx : ab 
   have V' := Est.scaled V h2 (hk.value a ha)
   rw [sum_scale (by decide +kernel)] at V'
   simp only [pairs, pick_noise] at V'
-  exact V'
+  exact ⟨V', V.abs⟩
 
 /-! ## The numbers from the C code -/
 

@@ -136,7 +136,7 @@ def readCells (t : Target) (fine : Array Bool) : Read (List String) := do
     fine := fun a => fine[a]!, value := fun a c => (of c).val[a]!, all := fun a c => (of c).all[a]!
     steps := (List.range nsteps).map fun m c => (of c).steps[m]!
     stage := fun m a c => ((of c).stages.getD m #[]).getD a ⟨0, 0⟩
-    blockDepth := fun _ _ => x[5]!, stageDepth := fun m c _ => ((of c).stages.getD m #[]).getD 5 ⟨0, 0⟩ }
+    blockDepth := fun _ => x[5]!, stageDepth := fun m c => ((of c).stages.getD m #[]).getD 5 ⟨0, 0⟩ }
   let v := fun a c => (of c).value[a]!
   let g := beginBlock single t r b
   let mut bad := []

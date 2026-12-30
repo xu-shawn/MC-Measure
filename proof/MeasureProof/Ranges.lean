@@ -290,18 +290,27 @@ end
 
 /-! ## Ranges -/
 
-theorem bothSides_has {x e v D B : Rat} {s : Span} (h : bothSides all x e s) (hx : ab (x - v) ≤ D) (hb : ab x + ab e ≤ B) (B1 : B ≤ 4294967296) (hD : D + (u * B + speck) ≤ e) : s.has v := by
+/-- `v` is in the range, and the range isn't too large for `find_depth` -/
+structure Span.Holds (s : Span) (v : Rat) : Prop where
+  has : s.has v
+  most : ab s.lo ≤ 400000000 ∧ ab s.hi ≤ 400000000
+
+theorem bothSides_has {x e v D B : Rat} {s : Span} (h : bothSides all x e s) (hx : ab (x - v) ≤ D) (hb : ab x + ab e ≤ B) (B1 : B ≤ 300000000) (hD : D + (u * B + speck) ≤ e) : s.Holds v := by
   obtain ⟨l, h1, r, h2, rfl⟩ := h
   have a1 := ab_sub x e; have a2 := ab_add x e
   have b1 := h1.part (by grind); have b2 := h2.near.part (by grind)
   have c1 := Rat.mul_le_mul_of_nonneg_left (show ab (x - e) ≤ B by grind) (Rat.le_of_lt u_pos)
   have c2 := Rat.mul_le_mul_of_nonneg_left (show ab (x + e) ≤ B by grind) (Rat.le_of_lt u_pos)
+  have c3 : u * B + speck ≤ 1000 := Rat.le_trans (Rat.add_le_add_right.2 (Rat.mul_le_mul_of_nonneg_left B1 (Rat.le_of_lt u_pos))) (by decide +kernel)
+  have d1 := ab_via l (x - e) 0; have d2 := ab_via r (x + e) 0
+  rw [show ∀ y : Rat, y - 0 = y from fun y => by grind, show ∀ y : Rat, y - 0 = y from fun y => by grind] at d1 d2
+  refine ⟨?_, by dsimp only; grind, by dsimp only; grind⟩
   rw [ab_le] at hx b1 b2
   constructor <;> dsimp only <;> grind
 
 /-- **A range is wide enough**: `x` is its middle and should be `X`. That is `S + off` away from the exact value `V` at most, but for `t`, that isn't over `r`. And `e` is what is on both sides -/
 theorem has_of {k : Consts} {a : Nat} {xE eE : Est} {x X e S V v t r slk off : Rat} {s : Span} (h : bothSides all x e s) (hx : xE.Of x X) (hX : ab (X - (V - t)) ≤ S + off) (ht : ab t ≤ r) (he : eE.Of e (S + slk + r))
-    (hv : (gameEst k a).Of v V) (hn : needed k a xE eE off ≤ slk) (hB : xE.m + xE.e + (eE.m + eE.e) ≤ 4294967296) : s.has v := by
+    (hv : (gameEst k a).Of v V) (hn : needed k a xE eE off ≤ slk) (hB : xE.m + xE.e + (eE.m + eE.e) ≤ 300000000) : s.Holds v := by
   have b1 := hx.abs; have b2 := he.abs
   refine bothSides_has h (D := xE.e + S + off + r + (gameEst k a).e) ?_ (add_le b1 b2) hB ?_
   · have c1 := hx.off; have c2 := hv.off

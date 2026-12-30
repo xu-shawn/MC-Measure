@@ -3,7 +3,7 @@ import MeasureProof.Processor
 
 /-! # The climate in cubiomes
 
-`gameValue` follows `sampleClimateOne264`, `sampleDoublePerlinf` and `samplePerlinf` in lib/biomenoise.c. `perlin_game` says how far a noise can be from
+`gameFloat` follows `sampleClimateOne264`, `sampleDoublePerlinf` and `samplePerlinf` in lib/biomenoise.c. `perlin_game` says how far a noise can be from
 the exact one, `Field.at`, if the place is only known up to `r` lattice cells. -/
 
 namespace MeasureProof
@@ -79,7 +79,7 @@ def gamePlace (shift : Nat → Pair2) (n : Nat) (x z : Int) : m (Rat × Rat) := 
   return (px, pz)
 
 /-- the climate value with the octaves `o` at that place -/
-def gameValue (o : Nat → Pair2) (n : Nat) (p : Rat × Rat) : m Rat := do A.mul (← doublePerlinf A o n p.1 0 p.2) 10000
+def gameFloat (o : Nat → Pair2) (n : Nat) (p : Rat × Rat) : m Rat := doublePerlinf A o n p.1 0 p.2
 end
 
 theorem loop_spec {α : Type} {P : Nat → α → Prop} {f : Nat → α → Can α} {s : α} (h0 : P 0 s) : ∀ {n : Nat}, (∀ i < n, ∀ s r, P i s → f i s r → P (i + 1) r) →

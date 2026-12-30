@@ -145,6 +145,10 @@ inductive InPatch (pas : Int → Int → Bool) (x0 z0 : Int) : Int → Int → P
   | start : pas x0 z0 = true → InPatch pas x0 z0 x0 z0
   | step {x z x' z'} : InPatch pas x0 z0 x z → Beside x z x' z' → pas x' z' = true → InPatch pas x0 z0 x' z'
 
+/-- the tiles that the fill can come to: the one with the start, and those with a cell of the patch or a cell beside one -/
+def Touched (pas : Int → Int → Bool) (x0 z0 tx tz : Int) : Prop :=
+  (tx = x0 / 64 ∧ tz = z0 / 64) ∨ ∃ x z x' z', InPatch pas x0 z0 x z ∧ Beside x z x' z' ∧ x' / 64 = tx ∧ z' / 64 = tz
+
 /-! ## Bits of the helpers -/
 
 theorem one_bit (n : Nat) : (1 : Row).getLsbD n = decide (n = 0) := by
@@ -1114,22 +1118,61 @@ theorem requeue_inv {cnt pas : Int → Int → Bool} {x0 z0 : Int} {p : Patch} {
         · exact h6.2
       · rfl
 
-/-- the invariant holds after every step, as long as the measurement isn't cut off at `MAX_CELLS` -/
+/-- a tile only goes into the queue when cells are handed over to it -/
+theorem handOver_queue (tx tz : Int) (f : Rows) (p : Patch) (k : Nat) :
+    ∀ t ∈ (handOver tx tz f p k).queue, t ∈ p.queue ∨ (along f k ≠ 0 ∧ t = (tx + DX k, tz + DZ k)) := by
+  intro t ht
+  by_cases h0 : along f k = 0
+  · unfold handOver at ht; dsimp only at ht; rw [ite_eq_left h0] at ht; exact Or.inl ht
+  · obtain ⟨_, enq, _, _, _, h, _⟩ := handOver_spec tx tz f p k
+    rw [h] at ht
+    split at ht
+    · rcases List.mem_append.1 ht with h | h
+      · exact Or.inl h
+      · exact Or.inr ⟨h0, by simpa using h⟩
+    · exact Or.inl ht
+
+/-- and then it is beside the patch -/
+theorem touched_side {pas : Int → Int → Bool} {x0 z0 tx tz : Int} {f : Rows} {k : Nat} (hk : k < 4) (hf : ∀ i j, f.bit i j = true → InPatch pas x0 z0 (cx tx i) (cx tz j))
+    (h : along f k ≠ 0) : Touched pas x0 z0 (tx + DX k) (tz + DZ k) := by
+  have : ∃ n, (along f k).getLsbD n = true := by
+    refine Classical.byContradiction fun hn => h (BitVec.eq_of_getLsbD_eq fun n _ => ?_)
+    rw [no_bit]; exact Bool.eq_false_iff.2 fun h => hn ⟨n, h⟩
+  obtain ⟨n, hn⟩ := this
+  have hlt : n < 64 := BitVec.lt_of_getLsbD hn
+  rw [along_spec f hk] at hn
+  have nx : Next tx tz (side k n).1 (side k n).2 (tx + DX k) (tz + DZ k) (side (k ^^^ 1) n).1 (side (k ^^^ 1) n).2 := Or.inr ⟨k, n, hk, hlt, rfl, rfl, rfl, rfl⟩
+  have lt := side_lt (k := k ^^^ 1) hlt
+  exact Or.inr ⟨_, _, _, _, hf _ _ hn, beside_of_next nx, by unfold cx; omega, by unfold cx; omega⟩
+
+/-- the invariant holds after every step, as long as the measurement isn't cut off at `MAX_CELLS`. Only tiles that are touched are ever worked on -/
 theorem runs_inv {cnt pas : Int → Int → Bool} {x0 z0 : Int} (hs : pas x0 z0 = true) {asker : Int → Int → Asker}
-    (ok : ∀ tx tz, Nonempty ((asker tx tz).Ok (tileOf cnt tx tz) (tileOf pas tx tz))) {p : Patch} (h : Runs asker x0 z0 p) :
-    p.capped = false → Inv cnt pas x0 z0 (fun _ _ _ _ => False) (fun _ _ => False) p := by
+    (ok : ∀ tx tz, Touched pas x0 z0 tx tz → Nonempty ((asker tx tz).Ok (tileOf cnt tx tz) (tileOf pas tx tz))) {p : Patch} (h : Runs asker x0 z0 p) :
+    p.capped = false → Inv cnt pas x0 z0 (fun _ _ _ _ => False) (fun _ _ => False) p ∧ (∀ t ∈ p.queue, Touched pas x0 z0 t.1 t.2) ∧ ∀ j ∈ p.jobs, Touched pas x0 z0 j.tx j.tz := by
   induction h with
-  | start => intro _; exact start_inv hs
+  | start =>
+    intro _
+    exact ⟨start_inv hs, (fun _ h => nomatch h), fun j hj => by
+      have : j = ⟨x0 / 64, z0 / 64, fun _ => 0, some ((x0 % 64).toNat, (z0 % 64).toNat)⟩ := by simpa [startPatch] using hj
+      subst this; exact Or.inl ⟨rfl, rfl⟩⟩
   | step _ h1 ih =>
     cases h1 with
-    | take tx tz q hq => intro hc; exact take_inv hq (ih hc)
+    | take tx tz q hq =>
+      intro hc
+      obtain ⟨i1, i2, i3⟩ := ih hc
+      rw [hq] at i2
+      refine ⟨take_inv hq i1, fun t ht => i2 t (List.mem_cons_of_mem _ ht), fun j hj => ?_⟩
+      rcases List.mem_cons.1 hj with rfl | hj
+      · exact i2 (tx, tz) List.mem_cons_self
+      · exact i3 j hj
     | finish a b j r hj hf =>
       intro hc
       rename_i p' _
       obtain ⟨hc', he⟩ := finish_eq p' j (a ++ b) r hc
-      have hi := ih hc'
+      obtain ⟨hi, hq, ht⟩ := ih hc'
       rw [he]
-      obtain ⟨o⟩ := ok j.tx j.tz
+      have hjt := ht j (by rw [hj]; simp)
+      obtain ⟨o⟩ := ok j.tx j.tz hjt
       have hfill := fillLoop_spec o _ _ _ _ _ _ hf (hi.knows j.tx j.tz) (fun i k h1 => by rw [zero_bit] at h1; cases h1)
         (fun k h1 => by rw [Option.getD_none, o.start] at h1; cases h1)
       have h0 := store_inv hs hj hfill hi
@@ -1137,7 +1180,27 @@ theorem runs_inv {cnt pas : Int → Int → Bool} {x0 z0 : Int} (hs : pas x0 z0 
       have h2 := handOver_inv hs (by omega) h1
       have h3 := handOver_inv hs (by omega) h2
       have h4 := handOver_inv hs (by omega) h3
-      refine requeue_inv ?_ h4
+      have marked : ∀ i k, r.f.bit i k = true → InPatch pas x0 z0 (cx j.tx i) (cx j.tz k) := by
+        intro i k hb
+        refine h0.visSound j.tx j.tz i k ?_
+        have : (store p' j (a ++ b) r).tileAt j.tx j.tz = _ := tileAt_put p' j.tx j.tz j.tx j.tz _
+        rw [this, ite_eq_left ⟨rfl, rfl⟩]
+        have lt := Rows.bit_lt hb
+        show (Rows.make fun i => (p'.tileAt j.tx j.tz).vis.row i ||| r.f.row i).bit i k = true
+        rw [bit_make lt.2, BitVec.getLsbD_or]
+        unfold Rows.bit at hb; rw [hb, Bool.or_true]
+      have qs : ∀ (l : List Nat) (q : Patch), (∀ k ∈ l, k < 4) → (∀ t ∈ q.queue, Touched pas x0 z0 t.1 t.2) → ∀ t ∈ (l.foldl (handOver j.tx j.tz r.f) q).queue, Touched pas x0 z0 t.1 t.2 := by
+        intro l
+        induction l with
+        | nil => intro q _ h; exact h
+        | cons k l ih =>
+          intro q hl h
+          rw [List.foldl_cons]
+          refine ih _ (fun k hk => hl k (List.mem_cons_of_mem _ hk)) fun t ht => ?_
+          rcases handOver_queue j.tx j.tz r.f q k t ht with h1 | ⟨h1, rfl⟩
+          · exact h t h1
+          · exact touched_side (hl k List.mem_cons_self) marked h1
+      have qs := qs [0, 1, 2, 3] (store p' j (a ++ b) r) (by decide) hq
       have jobs : ∀ (l : List Nat) (q : Patch), (l.foldl (handOver j.tx j.tz r.f) q).jobs = q.jobs := by
         intro l
         induction l with
@@ -1146,6 +1209,22 @@ theorem runs_inv {cnt pas : Int → Int → Bool} {x0 z0 : Int} (hs : pas x0 z0 
           intro q
           obtain ⟨_, _, h, _⟩ := handOver_spec j.tx j.tz r.f q k
           rw [List.foldl_cons, ih, h]
+      have jobs := jobs [0, 1, 2, 3] (store p' j (a ++ b) r)
+      refine ⟨requeue_inv ?_ h4, ?_, ?_⟩
+      rotate_left
+      · intro t ht
+        unfold requeue at ht; dsimp only at ht
+        split at ht
+        · rcases List.mem_append.1 ht with h | h
+          · exact qs t h
+          · have : t = (j.tx, j.tz) := by simpa using h
+            subst this; exact hjt
+        · exact qs t ht
+      · intro k hk
+        have : (requeue ([0, 1, 2, 3].foldl (handOver j.tx j.tz r.f) (store p' j (a ++ b) r)) j.tx j.tz).jobs = a ++ b := by
+          unfold requeue; dsimp only; split <;> exact jobs
+        rw [this] at hk
+        exact ht k (by rw [hj]; rcases List.mem_append.1 hk with h | h <;> simp [h])
       rw [jobs]
       show (j.tx, j.tz) ∉ (a ++ b).map fun j => (j.tx, j.tz)
       have hnd := hi.jobsNodup
@@ -1157,15 +1236,15 @@ theorem runs_inv {cnt pas : Int → Int → Bool} {x0 z0 : Int} (hs : pas x0 z0 
       · exact hnd.2.1.1 hm
 
 /-- **The flood fill counts the right cells.** `pas` are the cells that connect (the biome and the rivers it bridges) and
-`cnt` those that count (the biome). If `tile_start` and `tile_blocks` give the right cells for every tile, then whatever
+`cnt` those that count (the biome). If `tile_start` and `tile_blocks` give the right cells for every tile that the fill can come to, then whatever
 order the workers do their steps in: when the measurement is done and was not cut off at `MAX_CELLS`, its count is the
 number of cells that count and can be reached from the start through cells that connect. That number is given by a list
 of all of these cells without any of them twice. -/
 theorem count_correct {cnt pas : Int → Int → Bool} {x0 z0 : Int} (hs : pas x0 z0 = true) {asker : Int → Int → Asker}
-    (ok : ∀ tx tz, Nonempty ((asker tx tz).Ok (tileOf cnt tx tz) (tileOf pas tx tz))) {p : Patch} (h : Runs asker x0 z0 p)
+    (ok : ∀ tx tz, Touched pas x0 z0 tx tz → Nonempty ((asker tx tz).Ok (tileOf cnt tx tz) (tileOf pas tx tz))) {p : Patch} (h : Runs asker x0 z0 p)
     (hd : p.done) (hc : p.capped = false) :
     ∃ l : List (Int × Int), l.Nodup ∧ (∀ x z, (x, z) ∈ l ↔ InPatch pas x0 z0 x z ∧ cnt x z = true) ∧ p.count = l.length := by
-  have hi := runs_inv hs ok h hc
+  have hi := (runs_inv hs ok h hc).1
   have idle : ∀ x z i j, ¬ p.Waiting x z i j := by
     rintro x z i j (hw | ⟨_, hm, _⟩)
     · have hl := Rows.bit_lt hw

@@ -56,7 +56,7 @@ def errFiner (q : Nat) : Est := ((err1 k a).plus (finerMid k a q)).round
 /-- the middle of a range, from a polynomial and more octaves -/
 def sumEst (e : Nat → Nat → Est) (l : List Nat) : Est := ((polyEst 2 e).plus (valEst k (k.oct a) l)).round
 
-def enough (x e : Est) (off slk : Rat) : Bool := decide (needed k a x e off ≤ slk) && decide (x.m + x.e + (e.m + e.e) ≤ 4294967296)
+def enough (x e : Est) (off slk : Rat) : Bool := decide (needed k a x e off ≤ slk) && decide (x.m + x.e + (e.m + e.e) ≤ 300000000)
 /-- for the polynomials where they don't reach: they are still far under `FAR` -/
 def underFar (e : Nat → Nat → Est) : Bool := polyFits 4 e && decide ((polyEst 4 e).m + (polyEst 4 e).e ≤ 50000000) && decide ((e 0 0).m + (e 0 0).e ≤ 1000000)
 
@@ -81,7 +81,7 @@ end
 
 structure Enough (k : Consts) (a : Nat) (x e : Est) (off slk : Rat) : Prop where
   fits : needed k a x e off ≤ slk
-  size : x.m + x.e + (e.m + e.e) ≤ 4294967296
+  size : x.m + x.e + (e.m + e.e) ≤ 300000000
 structure UnderFar (e : Nat → Nat → Est) : Prop where
   fits : polyFits 4 e = true
   most : (polyEst 4 e).m + (polyEst 4 e).e ≤ 50000000
@@ -160,7 +160,7 @@ structure World.Ready (w : World) (tx tz : Int) (tu tv : Cell → Rat) : Prop wh
   z : Close tz
   placed : w.Placed tx tz tu tv
 
-theorem far_has {y e v : Rat} {s : Span} (h : bothSides all y e s) (hy : ab y ≤ 60000000) (he : 90000000 ≤ e ∧ e ≤ 110000000) (hv : ab v ≤ 1000000) : s.has v := by
+theorem far_has {y e v : Rat} {s : Span} (h : bothSides all y e s) (hy : ab y ≤ 60000000) (he : 90000000 ≤ e ∧ e ≤ 110000000) (hv : ab v ≤ 1000000) : s.Holds v := by
   refine bothSides_has h (D := 61000000) (B := 170000000) (by have := ab_sub y v; grind) (by rw [ab_of_nonneg (show 0 ≤ e by grind)]; grind) (by decide +kernel) ?_
   have : 61000000 + (u * 170000000 + speck) ≤ 90000000 := by decide +kernel
   grind
@@ -253,8 +253,9 @@ variable {w : World} {a : Nat} {tx tz : Int} {tu tv : Cell → Rat} {c : Cell} {
 /-- the exact climate value -/
 def World.cellExact (w : World) (a : Nat) (tx tz : Int) (c : Cell) : Rat := w.cellSome a (octaves 0 (2 * w.k.n a)) tx tz c
 
-theorem cell_game (hr : w.Ready tx tz tu tv) (ha : a < 5) (hc : c.InTile) {q : Rat × Rat} (hq : w.gamePlace (cx tx c.1) (cx tz c.2) q) (hv : w.gameValue a q v) : (gameEst w.k a).Of v (w.cellExact a tx tz c) := by
-  have := game_value hr.ok hr.game (hr.x.cell hc.1) (hr.z.cell hc.2) hq ha hv
+theorem cell_game (hr : w.Ready tx tz tu tv) (ha : a < 5) (hc : c.InTile) {q : Rat × Rat} (hq : w.gamePlace (cx tx c.1) (cx tz c.2) q) {f : Rat} (hf : w.gameFloat a q f) (hv : all.mul f 10000 v) :
+    (gameEst w.k a).Of v (w.cellExact a tx tz c) ∧ ab f ≤ (floatEst w.k a).m + (floatEst w.k a).e := by
+  have := game_value hr.ok hr.game (hr.x.cell hc.1) (hr.z.cell hc.2) hq ha hf hv
   unfold World.exact at this
   rw [← lsum_all] at this
   exact this
@@ -272,7 +273,7 @@ theorem small_game (hr : w.Ready tx tz tu tv) (ha : a < 5) (hv : (gameEst w.k a)
 
 /-- **All octaves** -/
 theorem all_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) {l : List Nat} (hl : l.Perm (octaves 0 (2 * w.k.n a))) {x : Rat}
-    (hx : w.cellSum a l tx tz tu tv c x) (h : bothSides all x (w.k.near a) s) : s.has v ∧ s.has x := by
+    (hx : w.cellSum a l tx tz tu tv c x) (h : bothSides all x (w.k.near a) s) : s.Holds v ∧ s.Holds x := by
   have X := cellSum_off hr.ok hr.lines hr.block hr.x hr.z hr.placed hc hl hf.all hx
   have E : (Est.just (w.k.near a)).Of (w.k.near a) (0 + w.k.near a + 0) := by
     have := just_same (x := w.k.near a) (B := w.k.near a) (by rw [ab_of_nonneg hf.near0]; exact Rat.le_refl)
@@ -319,7 +320,7 @@ theorem far_err : 90000000 ≤ FAR ∧ FAR ≤ 110000000 := by decide +kernel
 
 /-- **The polynomials of the coarsest octaves, and the others** -/
 theorem coarse_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) (h : w.Fitted a tx tz tu tv c p ru rv) {l : List Nat}
-    (hl : l.Perm (octaves (w.k.coarse a) (2 * w.k.n a))) {x : Rat} (hx : w.cellSum a l tx tz tu tv c x) (hs : coarseRange all (p.1.within ru rv) (tu c) (tv c) x s) : s.has v := by
+    (hl : l.Perm (octaves (w.k.coarse a) (2 * w.k.n a))) {x : Rat} (hx : w.cellSum a l tx tz tu tv c x) (hs : coarseRange all (p.1.within ru rv) (tu c) (tv c) x s) : s.Holds v := by
   obtain ⟨y, h1, z, h2, h3⟩ := hs
   obtain ⟨t1, t2, r1, r2⟩ := Fitted.reach hr hc h
   obtain ⟨C, C', S, S', c1, c2, e1, e2, P⟩ := fitAxis_off hr.ok hr.lines hr.block hf.poly hr.x hr.z hr.placed (by have := hc.1; omega) (by have := hc.2; omega) h.fit
@@ -348,7 +349,7 @@ theorem second_split (hf : AxisFits w.k a) {q : Nat} (h1 : q ≤ 2 * w.k.n a) (h
 
 /-- **The polynomials with all coarse octaves** -/
 theorem rough_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) (h : w.Fitted a tx tz tu tv c p ru rv)
-    (hs : polyRange all (p.2.within ru rv) (tu c) (tv c) s) : s.has v := by
+    (hs : polyRange all (p.2.within ru rv) (tu c) (tv c) s) : s.Holds v := by
   obtain ⟨y, h1, h3⟩ := hs
   obtain ⟨t1, t2, r1, r2⟩ := Fitted.reach hr hc h
   obtain ⟨C, C', S, S', c1, c2, e1, e2, P⟩ := fitAxis_off hr.ok hr.lines hr.block hf.poly hr.x hr.z hr.placed (by have := hc.1; omega) (by have := hc.2; omega) h.fit
@@ -388,7 +389,7 @@ theorem far_near {x y r e : Rat} (hx : ab (x - FAR) ≤ e) (hy : ab y ≤ 100000
 theorem step_core (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) (h : w.Fitted a tx tz tu tv c p ru rv) {q : Nat}
     (h1 : q ≤ 2 * w.k.n a) (h2 : w.k.end a ≤ q) {l : List Nat} (hl : l.Perm (octaves (w.k.end a) q)) {x y z e : Rat} (hx : w.cellSum a l tx tz tu tv c x) (hy : poly all p.2.c (tu c) (tv c) y) (hz : Rounds (y + x) z)
     (hs : bothSides all z e s) {eE : Est} (hE : Enough w.k a (sumEst w.k a (roughEst w.k a) (octaves (w.k.end a) q)) eE (roughOff w.k a) (w.k.slack a))
-    (hfar : ru > 2 ∨ rv > 2 → 90000000 ≤ e ∧ e ≤ 110000000) (hnear : ¬ (ru > 2 ∨ rv > 2) → ∀ S, (err1 w.k a).Of p.2.e (S + w.k.slack a + w.k.rest a (w.k.end a)) → eE.Of e (S + w.k.slack a + w.k.rest a q)) : s.has v := by
+    (hfar : ru > 2 ∨ rv > 2 → 90000000 ≤ e ∧ e ≤ 110000000) (hnear : ¬ (ru > 2 ∨ rv > 2) → ∀ S, (err1 w.k a).Of p.2.e (S + w.k.slack a + w.k.rest a (w.k.end a)) → eE.Of e (S + w.k.slack a + w.k.rest a q)) : s.Holds v := by
   obtain ⟨t1, t2, r1, r2⟩ := Fitted.reach hr hc h
   obtain ⟨C, C', S, S', c1, c2, e1, e2, P⟩ := fitAxis_off hr.ok hr.lines hr.block hf.poly hr.x hr.z hr.placed (by have := hc.1; omega) (by have := hc.2; omega) h.fit
   have F := hf.steps q h1 h2
@@ -407,7 +408,7 @@ theorem step_core (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) 
 /-- **These with some more octaves**, in `cell_states` -/
 theorem step_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) (h : w.Fitted a tx tz tu tv c p ru rv) {q : Nat}
     (h1 : q ≤ 2 * w.k.n a) (h2 : w.k.end a ≤ q) {l : List Nat} (hl : l.Perm (octaves (w.k.end a) q)) {x : Rat} (hx : w.cellSum a l tx tz tu tv c x)
-    (hs : stepRange all (p.2.within ru rv) (w.k.rest a (w.k.end a)) (w.k.rest a q) (tu c) (tv c) x s) : s.has v := by
+    (hs : stepRange all (p.2.within ru rv) (w.k.rest a (w.k.end a)) (w.k.rest a q) (tu c) (tv c) x s) : s.Holds v := by
   obtain ⟨y, i1, z, i2, e, i3, f, i4, i5⟩ := hs
   have F := hf.steps q h1 h2
   obtain ⟨n1, R1⟩ := rest_same hf h1 h2
@@ -430,7 +431,7 @@ theorem step_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (
 /-- and in `cell_depths` -/
 theorem finer_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) (h : w.Fitted a tx tz tu tv c p ru rv) {q : Nat}
     (h1 : q ≤ 2 * w.k.n a) (h2 : w.k.end a ≤ q) {l : List Nat} (hl : l.Perm (octaves (w.k.end a) q)) {x : Rat} (hx : w.cellSum a l tx tz tu tv c x)
-    (hs : finerRange all (p.2.within ru rv) (w.k.rest a (w.k.end a)) (w.k.rest a q) (tu c) (tv c) x s) : s.has v := by
+    (hs : finerRange all (p.2.within ru rv) (w.k.rest a (w.k.end a)) (w.k.rest a q) (tu c) (tv c) x s) : s.Holds v := by
   obtain ⟨y, i1, z, i2, e, i3, f, i4, i5⟩ := hs
   have F := hf.steps q h1 h2
   obtain ⟨n1, R1⟩ := rest_same hf h1 h2
@@ -477,7 +478,7 @@ theorem factor_near {k : Rat} (h : all.float (100001 / 100000) k) : ab (k - 1000
 
 /-- **The range of a whole block** -/
 theorem block_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) (hc : c.InTile) (hv : (gameEst w.k a).Of v (w.cellExact a tx tz c)) (h : w.Fitted a tx tz tu tv c p ru rv)
-    (hs : blockRange all (p.2.within ru rv) ru rv s) : s.has v := by
+    (hs : blockRange all (p.2.within ru rv) ru rv s) : s.Holds v := by
   obtain ⟨y, h1, k, h2, q, h3, r, h4, h5⟩ := hs
   obtain ⟨t1, t2, r1, r2⟩ := Fitted.reach hr hc h
   obtain ⟨C, C', S, S', c1, c2, e1, e2, P⟩ := fitAxis_off hr.ok hr.lines hr.block hf.poly hr.x hr.z hr.placed (by have := hc.1; omega) (by have := hc.2; omega) h.fit
@@ -545,6 +546,13 @@ theorem block_has (hr : w.Ready tx tz tu tv) (hf : AxisFits w.k a) (ha : a < 5) 
       clear T split a1 a2 z sp h1 h2 h3 h4 i1 i2 c1 c2 e1 e2 P W u0 v0 K t1 t2 r1 r2 big y1 er c0 b1 b2 m3 m4 z2 e4 e6 R rest b hv
       have e3 := (ab_le.1 e3).1; have e5 := (ab_le.1 e5).1
       grind
+    have most : ∀ {x y : Rat}, ab (y - x) ≤ u * ab x + speck → ab x ≤ 300000000 → ab y ≤ 400000000 := fun {x y} hy hx => by
+      have d := ab_via y x 0
+      rw [show ∀ y : Rat, y - 0 = y from fun y => by grind, show ∀ y : Rat, y - 0 = y from fun y => by grind] at d
+      have := Rat.mul_le_mul_of_nonneg_left hx (Rat.le_of_lt u_pos)
+      have : u * 300000000 + speck ≤ 1000 := by decide +kernel
+      grind
+    refine ⟨?_, most b1 (by grind), most b2 (by grind)⟩
     have T := ab_le.1 T; have b1 := ab_le.1 b1; have b2 := ab_le.1 b2
     constructor <;> dsimp only <;> grind
 end

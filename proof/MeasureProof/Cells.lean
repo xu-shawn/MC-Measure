@@ -39,10 +39,10 @@ structure Views where
   steps : List (Cell → Span)
   /-- the ranges in `cell_depths` for each stage, which also depend on what was calculated before -/
   stage : Nat → Nat → Cell → Span
-  /-- `find_depth` for a block in `begin`, and for a cell in one of the stages of `cell_depths`. It gets the ranges of the
-  climate values. The result also depends on the other blocks or cells in the vector, by which it limits its loops -/
-  blockDepth : Nat → (Nat → Span) → Span
-  stageDepth : Nat → Cell → (Nat → Span) → Span
+  /-- what `find_depth` gives for a block in `begin`, and for a cell in one of the stages of `cell_depths`, from the ranges of
+  the climate values there -/
+  blockDepth : Nat → Span
+  stageDepth : Nat → Cell → Span
 
 /-- Every range has the value from cubiomes in it: `v a c` is the climate value `a` of cell `c` times 10000, before it is
 rounded towards 0 (`exact_value`), and `d c` is its depth -/
@@ -53,8 +53,8 @@ structure Views.Sound (r : Views) (v : Nat → Cell → Rat) (d : Cell → Int) 
   all : ∀ a < 5, ∀ c : Cell, c.InTile → (r.all a c).has (v a c) ∧ (r.all a c).has (r.value a c)
   steps : ∀ s ∈ r.steps, ∀ c : Cell, c.InTile → (s c).has (v C c)
   stage : ∀ m < 4, ∀ a < 5, ∀ c : Cell, c.InTile → (r.stage m a c).has (v a c)
-  blockDepth : ∀ x, ∀ c : Cell, c.InTile → (∀ a < 5, (x a).has (v a c)) → (r.blockDepth c.block x).hasInt (d c)
-  stageDepth : ∀ m < 4, ∀ x, ∀ c : Cell, c.InTile → (∀ a < 5, (x a).has (v a c)) → (r.stageDepth m c x).hasInt (d c)
+  blockDepth : ∀ c : Cell, c.InTile → (r.blockDepth c.block).hasInt (d c)
+  stageDepth : ∀ m < 4, ∀ c : Cell, c.InTile → (r.stageDepth m c).hasInt (d c)
 
 /-- the vector with these lanes, and a lane of a vector -/
 def lanes {α : Type} (n : Nat) (f : Nat → α) : Array α := (Array.range n).map f

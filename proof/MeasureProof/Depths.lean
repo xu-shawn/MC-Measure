@@ -31,7 +31,7 @@ def Target.bridge (t : Target) : Bool := (Tables.bridges.find? (·.1 == t.biome)
 def bank (w : Span) : Span := ⟨if 0 ≤ trunc w.lo then 501 else -501, if 0 ≤ trunc w.hi then 501 else -501⟩
 
 /-- `x[D] = find_depth(t, x)` and `x[W] = bank(x[W])` -/
-def withDepth (f : (Nat → Span) → Span) (x : Nat → Span) : Nat → Span := fun a => if a = D then f x else x a
+def withDepth (d : Span) (x : Nat → Span) : Nat → Span := fun a => if a = D then d else x a
 def withBank (x : Nat → Span) : Nat → Span := fun a => if a = W then bank (x W) else x a
 
 /-- the biomes that may be closer: `rivals[b][0]`, and the same without the river, `rivals[b][1]` -/
@@ -436,7 +436,7 @@ theorem Values.fits {F : Floats} {w : Nat → Rat} {d : Int} (h : Values F w d) 
       · rename_i h1; exact t i (by omega)
       · omega
 
-variable {F : Floats} {t : Target} {r : Views} {f : (Nat → Span) → Span} {w : Nat → Rat} {d : Int}
+variable {F : Floats} {t : Target} {r : Views} {f : Span} {w : Nat → Rat} {d : Int}
 
 /-- what `contest` says about biome `i` with ranges that have the climate values in them -/
 def Right (np : NP) (i : Nat) (against : Nat → Bool) (o : Outcome) : Prop :=
@@ -444,7 +444,7 @@ def Right (np : NP) (i : Nat) (against : Nat → Bool) (o : Outcome) : Prop :=
   (o.lose = true → Loses np i) ∧
   ∀ j < biomes, against j = true → o.more j = false → j ≠ i → distOf np i < distOf np j
 
-theorem contest_here (hv : Values F w d) {x : Nat → Span} (hx : ∀ a < 5, (x a).has (w a)) (hd : (f x).hasInt d) {i : Nat} (hi : i < biomes)
+theorem contest_here (hv : Values F w d) {x : Nat → Span} (hx : ∀ a < 5, (x a).has (w a)) (hd : f.hasInt d) {i : Nat} (hi : i < biomes)
     (against : Nat → Bool) : Right (npOf w d) i against (contest F (withDepth f x) i against) := by
   refine contest_spec F hi against hv.fits hd fun j _ _ _ s hs => ?_
   have ha : s.axis < 5 := by
@@ -455,7 +455,7 @@ theorem contest_here (hv : Values F w d) {x : Nat → Span} (hx : ∀ a < 5, (x 
   rw [ite_eq_right (by unfold D; omega), npOf_place w d ha]
   exact has_hasInt (hx _ ha)
 
-theorem contest_bank (hv : Values F w d) {x : Nat → Span} (hx : ∀ a < 5, (x a).has (w a)) (hd : (f x).hasInt d)
+theorem contest_bank (hv : Values F w d) {x : Nat → Span} (hx : ∀ a < 5, (x a).has (w a)) (hd : f.hasInt d)
     (against : Nat → Bool) : Right (bankOf (npOf w d)) 0 against (contest F (withBank (withDepth f x)) 0 against) := by
   have hD : (withBank (withDepth f x) D).hasInt (bankOf (npOf w d) (place D)) := by
     unfold withBank withDepth bankOf; rw [ite_eq_right (by decide), ite_eq_left rfl, ite_eq_right (by decide)]; exact hd
@@ -520,7 +520,7 @@ theorem cave_exact {np : NP} (hf : Fits np) (ht : t.Leaf) {k : Nat} (hk : t.leaf
     unfold exactState stateOf; rw [ite_eq_right h1, h2]; simp
 
 theorem dig_spec (hv : Values F w d) (ht : t.Leaf) {v : Rivals} (hr : v.Ok t (npOf w d)) {x : Nat → Span} (hx : ∀ a < 5, (x a).has (w a))
-    (hd : (f x).hasInt d) {y : Nat × Bool} (h : Waits t (npOf w d) y) : Waits t (npOf w d) (dig F t v (withDepth f x) y) := by
+    (hd : f.hasInt d) {y : Nat × Bool} (h : Waits t (npOf w d) y) : Waits t (npOf w d) (dig F t v (withDepth f x) y) := by
   have hi := who_lt ht
   obtain ⟨o1, o2, _⟩ := contest_here hv hx hd hi v.here
   obtain ⟨u1, u2, _⟩ := contest_bank hv hx hd v.bank
@@ -587,7 +587,7 @@ theorem stateOf_le (f : NP → Nat) (biome : Nat) (np : NP) : stateOf f biome np
 
 /-- `cell_depths` finds the exact state or leaves it to cubiomes -/
 theorem cellDepth_spec (hv : Values F w d) (ht : t.Leaf) {v : Rivals} (hr : v.Ok t (npOf w d)) {c : Cell}
-    (hx : ∀ m < 4, ∀ a < 5, (r.stage m a c).has (w a)) (hd : ∀ m < 4, ∀ x : Nat → Span, (∀ a < 5, (x a).has (w a)) → (r.stageDepth m c x).hasInt d)
+    (hx : ∀ m < 4, ∀ a < 5, (r.stage m a c).has (w a)) (hd : ∀ m < 4, (r.stageDepth m c).hasInt d)
     {s : Nat} (hs : t.leaf = none → s = stateOf surface t.biome (npOf w d) ∨ s = NONE) :
     cellDepth F t r v c s = exactState t.biome (npOf w d) ∨ cellDepth F t r v c s = NONE := by
   have loop : ∀ (l : List Nat), (∀ m ∈ l, m < 4) → ∀ (y : Nat × Bool), Waits t (npOf w d) y →
@@ -605,7 +605,7 @@ theorem cellDepth_spec (hv : Values F w d) (ht : t.Leaf) {v : Rivals} (hr : v.Ok
         · exact hx m hm a ha
         · have := hv.small a ha
           unfold Span.has FAR; dsimp only; grind
-      exact ih (fun m hm => hl m (List.mem_cons_of_mem _ hm)) _ (dig_spec hv ht hr hx' (hd m hm _ hx') h)
+      exact ih (fun m hm => hl m (List.mem_cons_of_mem _ hm)) _ (dig_spec hv ht hr hx' (hd m hm) h)
   have start : Waits t (npOf w d) (match t.leaf with | some _ => (0, true) | none => (s, s == 1 || s == 2)) := by
     cases hl : t.leaf with
     | some k => left; exact ⟨rfl, by unfold startOf; rw [hl]; rfl⟩
@@ -644,7 +644,7 @@ def Begun.Right (g : Begun) (t : Target) (np : NP) : Prop :=
 
 theorem beginBlock_spec (hp : t.leaf = none → PlanOk F t.plan fun w => stateOf surface t.biome (npOf w 0)) (hv : Values F w d) (ht : t.Leaf)
     (hn : t.depth = false → NoCaves (npOf w d)) {b : Nat} (hb : InBlock r b w)
-    (hd : ∀ x : Nat → Span, (∀ a < 5, (x a).has (w a)) → (r.blockDepth b x).hasInt d) : (beginBlock F t r b).Right t (npOf w d) := by
+    (hd : (r.blockDepth b).hasInt d) : (beginBlock F t r b).Right t (npOf w d) := by
   have hi := who_lt ht
   -- the state of the whole block
   have hs : ∀ s, (if t.leaf.isNone then blockState t.plan r b else none) = some s → t.leaf = none ∧ s = stateOf surface t.biome (npOf w d) := by
@@ -654,8 +654,8 @@ theorem beginBlock_spec (hp : t.leaf = none → PlanOk F t.plan fun w => stateOf
       rw [hl] at h
       exact ⟨rfl, by rw [← surface_depth t.biome w d]; exact (blockState_spec (hp hl) hv.is hb h).symm⟩
     | some k => rw [hl] at h; cases h
-  obtain ⟨o1, o2, o3⟩ := contest_here (i := t.who) hv hb (hd _ hb) hi fun _ => true
-  obtain ⟨u1, u2, u3⟩ := contest_bank hv hb (hd _ hb) fun _ => true
+  obtain ⟨o1, o2, o3⟩ := contest_here (i := t.who) hv hb hd hi fun _ => true
+  obtain ⟨u1, u2, u3⟩ := contest_bank hv hb hd fun _ => true
   unfold beginBlock
   dsimp only
   generalize (if t.leaf.isNone then blockState t.plan r b else none) = s at *
@@ -750,7 +750,7 @@ theorem cellAt_spec (hp : t.leaf = none → PlanOk F t.plan fun w => stateOf sur
     (hv : Values F (fun a => v a (c k)) (dep (c k))) (hn : t.depth = false → NoCaves (npOf (fun a => v a (c k)) (dep (c k)))) :
     cellAt F n t r v b c k = exactState t.biome (npOf (fun a => v a (c k)) (dep (c k))) ∨ cellAt F n t r v b c k = NONE := by
   have hin : InBlock r b fun a => v a (c k) := fun a ha => by rw [← hb]; exact hr.block a ha (c k) hc
-  have hd := fun x h => hr.blockDepth x (c k) hc h
+  have hd := hr.blockDepth (c k) hc
   rw [hb] at hd
   obtain ⟨g1, g2, g3⟩ := beginBlock_spec hp hv ht hn hin hd
   unfold cellAt
@@ -770,7 +770,7 @@ theorem cellAt_spec (hp : t.leaf = none → PlanOk F t.plan fun w => stateOf sur
       rw [ite_eq_left rfl, g1]; exact surf h2
   · obtain ⟨g4, g5⟩ := g2 h1
     rw [ite_eq_left rfl]
-    refine cellDepth_spec hv ht g4 (fun m hm a ha => hr.stage m hm a ha (c k) hc) (fun m hm x h => hr.stageDepth m hm x (c k) hc h) fun hl => ?_
+    refine cellDepth_spec hv ht g4 (fun m hm a ha => hr.stage m hm a ha (c k) hc) (fun m hm => hr.stageDepth m hm (c k) hc) fun hl => ?_
     cases h2 : g.opn
     · rw [ite_eq_right (by simp), g5 hl h2]; exact Or.inl rfl
     · rw [ite_eq_left rfl]; exact surf h2
