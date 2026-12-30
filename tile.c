@@ -354,6 +354,9 @@ static void set_up(Scratch *s, const World *w, const Target *g, int x0, int z0, 
         lines_init(&s->lines[1], w->shz, z0, x0);
     }
     memset(s->got, 0, sizeof s->got);
+    /* a vector of blocks can have some that aren't started yet, and find_depth needs numbers in all lanes */
+    memset(s->ru, 0, sizeof s->ru);
+    memset(s->rv, 0, sizeof s->rv);
 }
 
 /* finds out where the cells of a quarter of the tile are after the shift */
@@ -1338,7 +1341,7 @@ static void cell_depths(Scratch *s, uint64_t blocks)
     for (int j = 0; j < m; j++)
     {
         int i = list[j];
-        if (p->leaf >= 0) s->amb[i] = (vi){0} - 1;
+        if (p->leaf >= 0) { s->amb[i] = (vi){0} - 1; s->state[i] = (vi){0}; }     /* there is no state from the surface */
         else if (p->biome < 0) s->amb[i] = s->state[i] != NONE;
         else s->amb[i] = (s->state[i] == 1) | (s->state[i] == 2);
         if (any(s->amb[i])) list[n++] = i;

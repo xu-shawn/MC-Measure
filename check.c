@@ -503,6 +503,16 @@ static const struct { uint64_t seed; int lb, x, y, z; } WRONG_ONCE[] = {
     {2878379498141816865ULL, 0, 6529272, 64, 887352},       /* river: W is -500.887, and the range was -537 to -501.3 */
 };
 
+/* puts something else into the memory of KERNEL_ANY, that must not matter: malloc doesn't have to give zeros. Mostly NaN */
+static Scratch *spoil(Scratch *s)
+{
+    static int n;
+    void *mem = s->mem;
+    memset(s, n++ % 3 ? 0xff : n & 0xff, sizeof *s);
+    s->mem = mem;
+    return s;
+}
+
 int main(int argc, char **argv)
 {
     static const int AXIS[] = {NP_TEMPERATURE, NP_HUMIDITY, NP_CONTINENTALNESS, NP_EROSION, NP_WEIRDNESS};
@@ -529,7 +539,7 @@ int main(int argc, char **argv)
         world_init(&w, WRONG_ONCE[n].seed, WRONG_ONCE[n].lb);
         target_init(&t, &w, cell_biome(&w, x, y, z), y);
         tile_patch_exact(&w, &t, x >> TBITS, z >> TBITS, c0, p0);
-        for (int q = 0; q < nk; q++) again += compare(kernels[q], scratch[q], &w, &t, x >> TBITS, z >> TBITS, c0, p0);
+        for (int q = 0; q < nk; q++) again += compare(kernels[q], q ? scratch[q] : spoil(scratch[q]), &w, &t, x >> TBITS, z >> TBITS, c0, p0);
     }
     for (int n = 0; n < worlds; n++)
     {
@@ -554,7 +564,7 @@ int main(int argc, char **argv)
                 for (int i = 0; i < TILE; i++) hit += __builtin_popcountll(p0[i]);
                 for (int q = 0; q < nk; q++)
                 {
-                    int d = compare(kernels[q], scratch[q], &w, &t, tx, tz, c0, p0);
+                    int d = compare(kernels[q], q ? scratch[q] : spoil(scratch[q]), &w, &t, tx, tz, c0, p0);
                     if (d && bad < 20) printf("%lld%s y=%d biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", y * 4, b, tx, tz, d);
                     bad += d; cells += TAREA; tiles++;
                 }
@@ -576,7 +586,7 @@ int main(int argc, char **argv)
                 for (int i = 0; i < TILE; i++) cavecells += __builtin_popcountll(c0[i]);
                 for (int q = 0; q < nk; q++)
                 {
-                    int d = compare(kernels[q], scratch[q], &w, &t, tx, tz, c0, c0);
+                    int d = compare(kernels[q], q ? scratch[q] : spoil(scratch[q]), &w, &t, tx, tz, c0, c0);
                     if (d && badcave < 20) printf("%lld%s y=%d cave biome %d tile %d %d: %d cells differ\n", (long long)seed, lb ? " LB" : "", y * 4, RULES.cave[c].biome, tx, tz, d);
                     badcave += d; caves++;
                 }
@@ -592,7 +602,7 @@ int main(int argc, char **argv)
                 id[i] = sampleBiomeNoise(&w.bn, NULL, x + (i & TMASK) * step, y, z + (i >> TBITS) * step, NULL, step > 1 ? SAMPLE_NO_SHIFT : 0);
             for (int q = 0; q < nk; q++)
             {
-                kernels[q]->tile_biomes(&w, &map, scratch[q], x, z, step, out);
+                kernels[q]->tile_biomes(&w, &map, q ? scratch[q] : spoil(scratch[q]), x, z, step, out);
                 for (int i = 0; i < TAREA; i++)
                 {
                     if (id[i] != out[i] && badpix++ < 20) printf("map %lld%s y=%d step %d: %d %d is %d, not %d\n", (long long)seed, lb ? " LB" : "", y * 4, step, x + (i & TMASK) * step, z + (i >> TBITS) * step, id[i], out[i]);
