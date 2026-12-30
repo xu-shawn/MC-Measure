@@ -24,13 +24,14 @@ def fiveNumbers (f : Nat → m Rat) : m (Nat → Rat) := do
 def offIndex (h : Nat) (s : Rat) : Nat :=
   if h = 4 then (if 1 / 5 < s then 0 else if 1 / 10 < s then 1 else if 1 / 20 < s then 2 else if 1 / 40 < s then 3 else 4) else (if 1 / 20 < s then 5 else if 1 / 40 < s then 6 else 7)
 
-/-- what an octave adds to `ex` or `ez` for block `b` -/
+/-- what an octave adds to `ex` or `ez` for block `b`. (`o->amp` is a float) -/
 def offTerm (amp f h : Rat) (row : List Nat) (origin start : Rat) (i : Nat) : m Rat := do
   let x ← nodeAt A start h f origin i
   let d ← fromCell A x
   let k ← A.twice 6 d
+  let a ← A.float amp
   let c ← A.float (1055 / 100000000)
-  A.mul (← A.mul amp c) (row.getD (foldBin k.floor.toNat) 0 : Nat)
+  A.mul (← A.mul a c) (row.getD (foldBin k.floor.toNat) 0 : Nat)
 end
 
 /-- the octaves `l` of climate value `a`, the last one first, at a node of a tile -/
@@ -110,9 +111,9 @@ def Known (o : Nat → Pitch) (h i : Nat) (X e : Rat) : Prop :=
   0 ≤ e ∧ e ≤ (rowMost o h i : Rat) / 100000 ∧ ∃ g : Int, -(1 / 100) ≤ X - g ∧ X - g ≤ 101 / 100 ∧ ∀ x : Rat, ab x ≤ (8 / h : Nat) → fault (X - g) (nodeStep o h i) x ≤ e
 
 /-- the error of the rounding in one term of `ex` -/
-def offOff (o : Nat → Pitch) (h i : Nat) : Rat := let r : Rat := rowMost o h i; 4 * (u * (amp o i * r * (1055 / 100000000))) + amp o i * r * speck + 2 * (r * speck) + 2 * speck
+def offOff (o : Nat → Pitch) (h i : Nat) : Rat := let r : Rat := rowMost o h i; 6 * (u * (amp o i * r * (1055 / 100000000))) + 2 * (amp o i * r * speck) + 3 * (r * speck) + 2 * speck
 
-theorem table_round {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 ≤ E) (E1 : E ≤ 10830) (h1 : Rounds (1055 / 100000000) c) (h2 : p = a * c ∨ Rounds (a * c) p) (h3 : v = p * E ∨ Rounds (p * E) v) :
+theorem table_round1 {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10001) (E0 : 0 ≤ E) (E1 : E ≤ 10830) (h1 : Rounds (1055 / 100000000) c) (h2 : p = a * c ∨ Rounds (a * c) p) (h3 : v = p * E ∨ Rounds (p * E) v) :
     ab (v - a * E * (1055 / 100000000)) ≤ 4 * (u * (a * E * (1055 / 100000000))) + a * E * speck + 2 * (E * speck) + 2 * speck := by
   have U := u_pos
   have S : 0 ≤ speck ∧ speck ≤ 1 / 1000000000000 := by decide +kernel
@@ -124,7 +125,7 @@ theorem table_round {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 
   have k0 : 0 ≤ k ∧ k ≤ 1 / 90000 := by rw [← hc]; decide +kernel
   have c1 : ab c ≤ 1001 / 1000 * k := by have := ab_add k (c - k); rw [show k + (c - k) = c by grind, ab_of_nonneg k0.1] at this; grind
   have ac : ab (a * c) ≤ 1001 / 1000 * (a * k) := by rw [ab_mul_nonneg a0]; have := Rat.mul_le_mul_of_nonneg_left c1 a0; grind
-  have ak : a * k ≤ 1 / 9 := by have := mul_le a0 (show (0 : Rat) ≤ 1 / 90000 by decide +kernel) a1 k0.2; grind
+  have ak : a * k ≤ 1 / 8 := by have := mul_le a0 (show (0 : Rat) ≤ 1 / 90000 by decide +kernel) a1 k0.2; grind
   have ak0 := Rat.mul_nonneg a0 k0.1
   have e2 := near_of_exact h2 (by grind)
   have m2 := Rat.mul_le_mul_of_nonneg_left ac (Rat.le_of_lt U)
@@ -153,10 +154,49 @@ theorem table_round {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 
   clear r1 r2 r3 big pE p1 us m2 e2 ak ac c1 e1 q2 h1 h2 h3
   grind
 
+theorem table_round {a a' E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 ≤ E) (E1 : E ≤ 10830) (h0 : Rounds a a' ∧ KeepsEnds a a') (h1 : Rounds (1055 / 100000000) c) (h2 : p = a' * c ∨ Rounds (a' * c) p)
+    (h3 : v = p * E ∨ Rounds (p * E) v) : ab (v - a * E * (1055 / 100000000)) ≤ 6 * (u * (a * E * (1055 / 100000000))) + 2 * (a * E * speck) + 3 * (E * speck) + 2 * speck := by
+  have S : 0 ≤ speck ∧ speck ≤ 1 / 1000000000000 := by decide +kernel
+  have e := h0.1.part (by rw [ab_of_nonneg a0]; grind)
+  rw [ab_of_nonneg a0] at e
+  have ua : u * a ≤ 1 / 1000 * a := Rat.mul_le_mul_of_nonneg_right (by decide +kernel) a0
+  have ua1 : u * a ≤ 1 / 1000 := by have := Rat.mul_le_mul_of_nonneg_left a1 (Rat.le_of_lt u_pos); exact Rat.le_trans this (by decide +kernel)
+  have e' := ab_le.1 e
+  have r := table_round1 (h0.2.1 a0) (by grind) E0 E1 h1 h2 h3
+  have k0 : (0 : Rat) ≤ 1055 / 100000000 ∧ (1055 / 100000000 : Rat) ≤ 1 / 90000 := by decide +kernel
+  generalize (1055 / 100000000 : Rat) = k at *
+  have Ek := Rat.mul_nonneg E0 k0.1
+  have aE := Rat.mul_nonneg a0 E0
+  have US := Rat.mul_nonneg (Rat.le_of_lt u_pos) S.1
+  -- the amplitude with one more rounding
+  have d1 : ab (a' * E * k - a * E * k) ≤ (u * a + speck) * (E * k) := by
+    rw [show a' * E * k - a * E * k = (E * k) * (a' - a) by grind, ab_mul_nonneg Ek]; have := Rat.mul_le_mul_of_nonneg_left e Ek; grind
+  have a2 : a' ≤ 1001 / 1000 * a + speck := by grind
+  have m1 : u * (a' * E * k) ≤ 1001 / 1000 * (u * (a * E * k)) + u * speck * (E * k) := by
+    have := Rat.mul_le_mul_of_nonneg_left (Rat.mul_le_mul_of_nonneg_right a2 Ek) (Rat.le_of_lt u_pos); grind
+  have m2 : a' * E * speck ≤ 1001 / 1000 * (a * E * speck) + speck * (E * speck) := by
+    have := Rat.mul_le_mul_of_nonneg_right a2 (Rat.mul_nonneg E0 S.1); grind
+  have s1 : speck * (E * k) ≤ 1 / 1000 * (E * speck) := by
+    have := Rat.mul_le_mul_of_nonneg_left (show k ≤ 1 / 1000 by grind) (Rat.mul_nonneg E0 S.1); grind
+  have s2 : u * speck * (E * k) ≤ 1 / 1000 * (E * speck) := by
+    have := Rat.mul_le_mul_of_nonneg_right (show u ≤ 1 by decide +kernel) (Rat.mul_nonneg S.1 Ek); grind
+  have s3 : speck * (E * speck) ≤ 1 / 1000 * (E * speck) := Rat.mul_le_mul_of_nonneg_right (by decide +kernel) (Rat.mul_nonneg E0 S.1)
+  have v1 := ab_via v (a' * E * k) (a * E * k)
+  have d2 : (u * a + speck) * (E * k) = u * (a * E * k) + speck * (E * k) := by grind
+  rw [d2] at d1
+  have B0 : 0 ≤ u * (a * E * k) := Rat.mul_nonneg (Rat.le_of_lt u_pos) (Rat.mul_nonneg aE k0.1)
+  have C0 := Rat.mul_nonneg aE S.1
+  have F0 := Rat.mul_nonneg E0 S.1
+  generalize u * (a * E * k) = B at *; generalize u * (a' * E * k) = B' at *; generalize a * E * speck = C at *; generalize a' * E * speck = C' at *; generalize speck * (E * speck) = G at *
+  generalize speck * (E * k) = H at *; generalize u * speck * (E * k) = I at *; generalize E * speck = F at *
+  generalize ab (v - a * E * k) = V at *; generalize ab (v - a' * E * k) = V' at *; generalize ab (a' * E * k - a * E * k) = W at *
+  clear d2 e e' ua ua1 a2 h0 h1 h2 h3 Ek aE US
+  grind
+
 theorem off_term {o : Nat → Pitch} {h i b : Nat} {t : Int} {origin v : Rat} (hf : OctaveFits o h i) (ht : Close t) (hb : b < 8) (ho : 0 ≤ origin ∧ origin ≤ 256)
     (hv : offTerm all (amp o i) (freq o i) h (Tables.off.getD (offIndex h (freq o i * h)) []) origin (nodeStart t h) (nodeOf h b 2) v) :
     ∃ e, Known o h i (mid0 (freq o i) origin t b) e ∧ ab (v - amp o i * (1055 / 1000 * e)) ≤ offOff o h i := by
-  obtain ⟨x, h1, d, h2, k, h3, c, h4, p, h5, h6⟩ := hv
+  obtain ⟨x, h1, d, h2, k, h3, a', h7, c, h4, p, h5, h6⟩ := hv
   have X := node_where hf.node hf.f0 hf.f1 ht hb (k := 2) (by omega) ho h1
   rw [show ((2 : Nat) : Rat) - 2 = 0 by decide +kernel, Rat.mul_zero, Rat.add_zero] at X
   have D := fromCell_off h2
@@ -192,7 +232,7 @@ theorem off_term {o : Nat → Pitch} {h i b : Nat} {t : Int} {origin v : Rat} (h
   refine ⟨(((Tables.off.getD (offIndex h (freq o i * h)) []).getD (foldBin n) 0 : Nat) : Rat) / 100000, ⟨by grind, by grind, x.floor, by grind, by grind, fun y hy => ?_⟩, ?_⟩
   · have G := grid_off (R := 8 / h) (m := gridM o h i) (k := n) (second := i % 2 == 1) (t := Y - x.floor) (x := y) hf.grid (by omega) (by grind) (by grind) (by grind) (ab_le.1 hy).1 (ab_le.1 hy).2
     rw [hf.row]; exact G
-  · have r := table_round (Rat.le_of_lt hf.scale.pos) hf.scale.hi e0 (Rat.le_trans mostR small) h4.1 h5 h6
+  · have r := table_round (Rat.le_of_lt hf.scale.pos) hf.scale.hi e0 (Rat.le_trans mostR small) h7 h4.1 h5 h6
     generalize (((Tables.off.getD (offIndex h (freq o i * h)) []).getD (foldBin n) 0 : Nat) : Rat) = E at *
     have a0 := Rat.le_of_lt hf.scale.pos
     have S : 0 ≤ speck := by decide +kernel
