@@ -25,6 +25,10 @@ theorem ab_via (x y z : Rat) : ab (x - z) ≤ ab (x - y) + ab (y - z) := by unfo
 theorem mul_le {a b c d : Rat} (ha : 0 ≤ a) (hd : 0 ≤ d) (h : a ≤ b) (h' : c ≤ d) : a * c ≤ b * d :=
   Rat.le_trans (Rat.mul_le_mul_of_nonneg_left h' ha) (Rat.mul_le_mul_of_nonneg_right h hd)
 
+theorem le_of_mul_le {c a b : Rat} (hc : 0 < c) (h : c * a ≤ c * b) : a ≤ b := by
+  have := Rat.mul_le_mul_of_nonneg_left h (Rat.le_of_lt (Rat.inv_pos.2 hc))
+  rwa [← Rat.mul_assoc, ← Rat.mul_assoc, Rat.inv_mul_cancel _ (by grind), Rat.one_mul, Rat.one_mul] at this
+
 theorem ab_mul (x y : Rat) : ab (x * y) = ab x * ab y := by
   rcases Rat.le_total (a := 0) (b := x) with hx | hx <;> rcases Rat.le_total (a := 0) (b := y) with hy | hy
   · rw [ab_of_nonneg hx, ab_of_nonneg hy, ab_of_nonneg (Rat.mul_nonneg hx hy)]

@@ -64,6 +64,9 @@ int main(void)
         printf("%s(%d, [%d, %d, %d, %d])", n ? n % 5 ? ", " : ",\n  " : "\n  ", b, c[0], c[1], c[2], c[3]);
         n++;
     }
-    printf("]\n\nend MeasureProof.Tables\n");
+    printf("]\n/-- `OFF` in tile.c, in 1/100000 -/\ndef off : List (List Nat) := [");
+    for (int i = 0; i < 8; i++)
+        for (int k = 0; k < 32; k++) printf("%s%.0f", k ? k % 20 ? ", " : ",\n   " : i ? "],\n  [" : "\n  [", OFF[i][k]);
+    printf("]]\n\nend MeasureProof.Tables\n");
     return 0;
 }
