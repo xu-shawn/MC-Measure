@@ -685,14 +685,17 @@ static void write_images(const Patch *p, const char *base, const char **lines, i
     /* pixels with at least one counted or bridged cell in them */
     uint8_t *in = calloc(n, 1);
     for (size_t t = 0; t < p->ntiles; t++)
-        for (int j = 0; j < TILE; j++)
+    {
+        const Tile *a = p->tiles[t];
+        const int px = a->tx * (TILE / f) - mx0, pz = a->tz * (TILE / f) - mz0;    /* the tile's first pixel, f divides TILE */
+        for (int j = 0; j < TILE; j += f)
         {
-            uint64_t v = p->tiles[t]->vis[j];
-            if (!v) continue;
-            uint8_t *row = in + (size_t)(floor_div(p->tiles[t]->tz * TILE + j, f) - mz0) * w;
-            int bx = p->tiles[t]->tx * TILE;
-            for (; v; v &= v - 1) row[floor_div(bx + __builtin_ctzll(v), f) - mx0] = 1;
+            uint64_t v = 0, one = f == 1 ? ~0ULL : f == 4 ? 0x1111111111111111ULL : 0x0001000100010001ULL;
+            for (int k = 0; k < f; k++) v |= a->vis[j + k];
+            for (int k = 1; k < f; k *= 2) v |= v >> k;     /* the lowest bit of a pixel gets those of all its cells */
+            for (v &= one; v; v &= v - 1) in[(size_t)(pz + j / f) * w + px + __builtin_ctzll(v) / f] = 1;
         }
+    }
 
     uint8_t *map = gen_map(p, mx0, mz0, w, h, f), *only = malloc(n), show[256] = {0};
     show[p->target] = 1;
