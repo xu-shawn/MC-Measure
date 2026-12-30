@@ -21,6 +21,21 @@ The program works on any PC of the same kind (x86-64 for example), and uses AVX2
 
 `make check` tests the fast way biomes are looked up (fast.c and tile.c). It calculates the constants in there again, and compares the result with cubiomes, cell by cell, on random and extreme places in random worlds. It takes about a minute and should end with 0 differences.
 
+## Proof
+
+[proof](proof) has a proof in [Lean](https://lean-lang.org) that the fast way counts the right cells: for any seed, height and starting point, when a measurement finishes without reaching the limit of 300 million cells, its size is exactly the number of connected cells that cubiomes would find by checking them one by one.
+
+It is about a model of the C code, a version of its calculations written in Lean. These things are only tested:
+
+- that the C code does the same as the model. Building the proof compares the constants and tables, and runs both on thousands of the same inputs
+- that cubiomes, with the changes in lib, finds the same biomes as the game
+- how the noises are made from the seed, what threads do at the same time, and most of the memory use
+- images and biome maps
+
+Some compilers do a multiplication and an addition in one step. The proof allows that if they do it everywhere a product is used, which is not checked for each compiler.
+
+To check it yourself, install [elan](https://github.com/leanprover/elan) and run `make` in the proof folder. It takes about 5 to 10 minutes, 2 GB of memory and 4 GB of disk space, most of that for Lean. What exactly is proven and assumed is at the top of [MeasureProof.lean](proof/MeasureProof.lean).
+
 ## Usage
 
     ./measure.exe <seed> [x z] [LB] [y] [img] [ring <radius> | box <side>]
