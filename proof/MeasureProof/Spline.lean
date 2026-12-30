@@ -1,10 +1,9 @@
 import MeasureProof.Quint
 import MeasureProof.Land
 
-/-! # The terrain's splines
+/-! # Polynomials in one variable, and curves
 
-`spline` is `getSplinef` of cubiomes, and `Sub.at` the same without rounding. For the ridges `pieceOf` gives the polynomials that this is made of, and
-`slopes` finds out how steep they can be. The numbers are in Land.lean. -/
+`pval` is the value of a polynomial, and `steady` finds out how steep it is in an interval (`Climbs`). The splines of the terrain are made of polynomials. -/
 
 namespace MeasureProof
 

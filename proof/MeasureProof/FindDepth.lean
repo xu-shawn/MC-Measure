@@ -4,7 +4,7 @@ import MeasureProof.Cells
 
 /-! # The range of the depth
 
-`gameDepth` is what cubiomes calculates for a cell, and `findDepth` the range that tile.c finds for it from the ranges of the climate values. `depth_has`
+`gameDepth` is what cubiomes calculates for a cell, and `findDepth` the range that tile.c finds for it from the ranges of the climate values. `findDepth_has`
 says that the first is in the second. -/
 
 namespace MeasureProof
@@ -68,10 +68,10 @@ def depthOf (d0 : Rat) (o : Limits) (p : Span × Span × Span) : m Span := do
   return ⟨lo, hi⟩
 
 /-- the same for `n` lanes -/
-def many {α : Type} (f : Nat → m α) : Nat → m (List α)
+def forLanes {α : Type} (f : Nat → m α) : Nat → m (List α)
   | 0 => pure []
   | n + 1 => do
-    let l ← many f n
+    let l ← forLanes f n
     let a ← f n
     return l ++ [a]
 
@@ -93,8 +93,8 @@ def limitsOf (l : List (Span × Span × Span)) : Limits where
 
 /-- `find_depth` for a vector with `n` lanes, where `x k` are the ranges of the climate values in lane `k` -/
 def findDepth (d0 : Rat) (n : Nat) (x : Nat → Nat → Span) : m (List Span) := do
-  let p ← many (fun k => placeOf A (x k)) n
-  many (fun k => depthOf A d0 (limitsOf p) (p.getD k (⟨0, 0⟩, ⟨0, 0⟩, ⟨0, 0⟩))) n
+  let p ← forLanes (fun k => placeOf A (x k)) n
+  forLanes (fun k => depthOf A d0 (limitsOf p) (p.getD k (⟨0, 0⟩, ⟨0, 0⟩, ⟨0, 0⟩))) n
 end
 
 /-! ## What is checked -/
@@ -223,11 +223,11 @@ theorem outer_parts {g : Nat → Rat × Rat} {L : Rat} {K : List Point} (h : out
   unfold outerOk at h; rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h; exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 /-- `y` is `x` with an error of at most 5 / 2 in 2^-24, as a part of it. (The rest is for numbers near 0) -/
-def Beside (x y : Rat) : Prop := ab (y - x) ≤ 5 / 2 * u * (ab x + 1 / 1000)
+def Nearly (x y : Rat) : Prop := ab (y - x) ≤ 5 / 2 * u * (ab x + 1 / 1000)
 
 theorem smooth_beside {V : Nat → Rat} {g : Nat → Rat × Rat} {L : Rat} (hL : 0 ≤ L) {K : List Point} (hr : rising K = true) (hs : steepOk g (1 / 1000) L K = true)
-    (hg : ∀ p ∈ K, (g p.2).1 ≤ V p.2 ∧ V p.2 ≤ (g p.2).2) {x y : Rat} (h : Beside x y) : ab (smooth V y K - smooth V x K) ≤ L * (251 / 100 * u) := by
-  unfold Beside at h
+    (hg : ∀ p ∈ K, (g p.2).1 ≤ V p.2 ∧ V p.2 ≤ (g p.2).2) {x y : Rat} (h : Nearly x y) : ab (smooth V y K - smooth V x K) ≤ L * (251 / 100 * u) := by
+  unfold Nearly at h
   have x0 := ab_nonneg x
   have hu : 5 / 2 * u ≤ 1 / 1000 := by decide +kernel
   have t0 : 0 ≤ 5 / 2 * u := by decide +kernel
@@ -250,7 +250,7 @@ theorem smooth_beside {V : Nat → Rat} {g : Nat → Rat × Rat} {L : Rat} (hL :
   grind
 
 /-- **How much the terrain changes** when the climate values are a little off -/
-theorem landX_move {c e r c' e' r' d : Rat} (hc : Beside c c') (he : Beside e e') (hr : ab (r' - r) ≤ d) (r0 : -6 ≤ r) (r1 : r ≤ topRidge) (s0 : -8 ≤ r') (s1 : r' ≤ topRidge) :
+theorem landX_move {c e r c' e' r' d : Rat} (hc : Nearly c c') (he : Nearly e e') (hr : ab (r' - r) ≤ d) (r0 : -6 ≤ r) (r1 : r ≤ topRidge) (s0 : -8 ≤ r') (s1 : r' ≤ topRidge) :
     ab (landX c' e' r' - landX c e r) ≤ 37 * (251 / 100 * u) + 81 * (251 / 100 * u) + 7 * d := by
   have K0 := numbers_ok.1
   have ne : knotsOf 0 ≠ [] := by decide +kernel
@@ -434,7 +434,7 @@ theorem ridgesRange_near {w0 w1 w p q : Rat} (h0 : w0 ≤ w) (h1 : w ≤ w1) (hw
 /-! ## The ranges of the climate values -/
 
 /-- a range has every number that is not further than `r` from `V`, and it is not too large -/
-structure Knows (s : Span) (V r : Rat) : Prop where
+structure Covers (s : Span) (V r : Rat) : Prop where
   lo : s.lo ≤ V - r
   hi : V + r ≤ s.hi
   most : s.In 400000000
@@ -445,9 +445,9 @@ theorem wider_mono {x y : Rat} (h : x ≤ y) : x + u * ab x ≤ y + u * ab y ∧
   unfold u; constructor <;> grind
 
 /-- `x * 1e-4f` for the ends of a range: they are around the climate value `c` from cubiomes, that is `v` after it was multiplied by 10000 -/
-theorem squeeze {s : Span} {V r c v a b : Rat} (h : Knows s V r) (hv : v = c * 10000 ∨ Rounds (c * 10000) v) (hV : ab (v - V) ≤ r) (r0 : 1 / 10 ≤ r) (r1 : r ≤ 1) (r2 : 100 * u * (ab V + 1) ≤ r)
+theorem squeeze {s : Span} {V r c v a b : Rat} (h : Covers s V r) (hv : v = c * 10000 ∨ Rounds (c * 10000) v) (hV : ab (v - V) ≤ r) (r0 : 1 / 10 ≤ r) (r1 : r ≤ 1) (r2 : 100 * u * (ab V + 1) ≤ r)
     (hc : ab c ≤ 100) (ha : a = s.lo * lit (1 / 10000) ∨ Rounds (s.lo * lit (1 / 10000)) a) (hb : b = s.hi * lit (1 / 10000) ∨ Rounds (s.hi * lit (1 / 10000)) b) :
-    (∃ c', a ≤ c' ∧ c' ≤ b ∧ Beside c c') ∧ a + 100 * u ≤ b ∧ ab a ≤ 100000 ∧ ab b ≤ 100000 := by
+    (∃ c', a ≤ c' ∧ c' ≤ b ∧ Nearly c c') ∧ a + 100 * u ≤ b ∧ ab a ≤ 100000 ∧ ab b ≤ 100000 := by
   have k : 0 ≤ lit (1 / 10000) ∧ 1 - 43 / 100 * u ≤ 10000 * lit (1 / 10000) ∧ 10000 * lit (1 / 10000) ≤ 1 + 43 / 100 * u := by decide +kernel
   generalize lit (1 / 10000) = k at *
   obtain ⟨k0, k1, k2⟩ := k
@@ -494,7 +494,7 @@ theorem squeeze {s : Span} {V r c v a b : Rat} (h : Knows s V r) (hv : v = c * 1
   refine ⟨⟨if c < a then a else if b < c then b else c, ?_, ?_, ?_⟩, far, ?_, ?_⟩
   · split <;> (try split) <;> grind
   · split <;> (try split) <;> grind
-  · unfold Beside; rw [ab_le]; split <;> (try split) <;> constructor <;> grind
+  · unfold Nearly; rw [ab_le]; split <;> (try split) <;> constructor <;> grind
   · have := size _ h.most.1; have := near h.most.1 ha; have := ab_add (a - s.lo * k) (s.lo * k); rw [show a - s.lo * k + s.lo * k = a by grind] at this
     have := Rat.mul_le_mul_of_nonneg_left (size _ h.most.1) un.1; grind
   · have := size _ h.most.2; have := near h.most.2 hb; have := ab_add (b - s.hi * k) (s.hi * k); rw [show b - s.hi * k + s.hi * k = b by grind] at this
@@ -620,11 +620,11 @@ theorem landRange_off {o' : Limits} {c e r v : Span} (ho : o'.Ok c e r) (hc : c.
 
 /-! ## All of `find_depth` -/
 
-theorem many_spec {α : Type} {f : Nat → Can α} : ∀ {n : Nat} {l : List α}, many f n l → l.length = n ∧ ∀ k < n, ∀ d, f k (l.getD k d)
+theorem forLanes_spec {α : Type} {f : Nat → Can α} : ∀ {n : Nat} {l : List α}, forLanes f n l → l.length = n ∧ ∀ k < n, ∀ d, f k (l.getD k d)
   | 0, l, h => by have h : l = [] := h; subst h; exact ⟨rfl, fun k hk => absurd hk (by omega)⟩
   | n + 1, l, ⟨l', h1, a, h2, h3⟩ => by
     have h3 : l = l' ++ [a] := h3
-    obtain ⟨i1, i2⟩ := many_spec h1
+    obtain ⟨i1, i2⟩ := forLanes_spec h1
     subst h3
     refine ⟨by simp [i1], fun k hk d => ?_⟩
     by_cases e : k = n
@@ -732,7 +732,7 @@ theorem end_near {d0 D r a b v t : Rat} (hd : depth0Est.Of d0 D) (hr : ab r ≤ 
 
 /-- what is known about a lane: `V` are the climate values without rounding and `e` how far they can be off in cubiomes -/
 structure LaneOk (x : Nat → Span) (V e : Nat → Rat) : Prop where
-  knows : ∀ a, C ≤ a → a < 5 → Knows (x a) (V a) (e a)
+  knows : ∀ a, C ≤ a → a < 5 → Covers (x a) (V a) (e a)
   off : ∀ a, C ≤ a → a < 5 → 1 / 10 ≤ e a ∧ e a ≤ 1 ∧ 100 * u * (ab (V a) + 1) ≤ e a
 
 /-- **`find_depth` is right.** `c`, `e` and `w` are the climate values in cubiomes and `v` the same times 10000, and the ranges `x k` have more than just `v` in them, see `LaneOk`. Then
@@ -741,9 +741,9 @@ theorem findDepth_has {d0 : Rat} {n k : Nat} {x : Nat → Nat → Span} {l : Lis
     (hv : ∀ a, C ≤ a → a < 5 → all.mul (f a) 10000 (v a) ∧ ab (v a - V a) ≤ r a) (hf : ab (f C) ≤ 100 ∧ ab (f E) ≤ 100 ∧ ab (f W) ≤ 298 / 100) {d : Rat} (hd : gameDepth all (f C) (f E) (f W) y d) :
     (l.getD k ⟨0, 0⟩).has d := by
   obtain ⟨p, hp, h⟩ := h
-  obtain ⟨pn, hp⟩ := many_spec hp
+  obtain ⟨pn, hp⟩ := forLanes_spec hp
   have hp := hp k hk (⟨0, 0⟩, ⟨0, 0⟩, ⟨0, 0⟩)
-  have h := (many_spec h).2 k hk ⟨0, 0⟩
+  have h := (forLanes_spec h).2 k hk ⟨0, 0⟩
   have mem : p.getD k (⟨0, 0⟩, ⟨0, 0⟩, ⟨0, 0⟩) ∈ p := by
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; exact List.getElem_mem _
   have ok := limits_ok mem
@@ -762,7 +762,7 @@ theorem findDepth_has {d0 : Rat} {n k : Nat} {x : Nat → Nat → Span} {l : Lis
   have un : 0 ≤ u ∧ u ≤ 1 / 100000 := by decide +kernel
   have near_w : ab (w' - f W) ≤ 15 / 2 * u := by
     have := Rat.mul_le_mul_of_nonneg_left (show ab (f W) + 1 / 1000 ≤ 3 by have := hf.2.2; grind) (show 0 ≤ 5 / 2 * u by grind)
-    unfold Beside at w3'; grind
+    unfold Nearly at w3'; grind
   have sw : ab w' ≤ 299 / 100 := by have := ab_add (w' - f W) (f W); rw [show w' - f W + f W = w' by grind] at this; have := hf.2.2; grind
   obtain ⟨r', r1, r2, r3, r4, _⟩ := ridgesRange_near w1' w2' sw far w4 w5 hp1 hq1
   -- cubiomes

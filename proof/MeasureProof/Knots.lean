@@ -247,7 +247,7 @@ section
 variable {K : List Point} {x v : Span} {child : Nat → Can Span} {i : Nat} {N : Nat → Prop} {M : Rat}
 
 /-- what is checked for a part: its points are not too close and not far from 0 -/
-def partFits (K : List Point) (i : Nat) : Bool :=
+def spotFits (K : List Point) (i : Nat) : Bool :=
   let l := knot K (leftOf i); let r := knot K (rightOf K i)
   r.2 == l.2 || decide (1 / 128 ≤ r.1 - l.1 ∧ r.1 - l.1 ≤ 4 ∧ ab l.1 ≤ 4)
 
@@ -261,12 +261,12 @@ theorem edge_high {T t k : Rat} (hT : t ≤ T) (h0 : 0 ≤ t) (h : ab (k - T) �
   rw [ab_of_nonneg (by grind)] at h; unfold u at *; grind
 
 /-- **The range in one part.** No number in it is much over 4, and if `X` is in this part then the spline at `X` is in the range -/
-theorem knotRange_off (hM : 0 ≤ M ∧ M ≤ 4001 / 1000) (hN : N (knot K (leftOf i)).2 ∧ N (knot K (rightOf K i)).2) (hf : partFits K i = true) (hx : x.In 100000) (hin : inPart K x i) (hi : i ≠ 0 ∧ i < K.length ∨ (knot K (rightOf K i)).2 = (knot K (leftOf i)).2)
+theorem knotRange_off (hM : 0 ≤ M ∧ M ≤ 4001 / 1000) (hN : N (knot K (leftOf i)).2 ∧ N (knot K (rightOf K i)).2) (hf : spotFits K i = true) (hx : x.In 100000) (hin : inPart K x i) (hi : i ≠ 0 ∧ i < K.length ∨ (knot K (rightOf K i)).2 = (knot K (leftOf i)).2)
     (hc : ∀ c, N c → ∀ y, child c y → y.In M) (h : knotRange all K x child i v) :
     v.In (M + 102 * u) ∧ ∀ (V : Nat → Rat) (e X : Rat), 0 ≤ e → (∀ c, N c → ∀ y, child c y → y.near e (V c)) → x.has X →
       (knot K (rightOf K i)).2 = (knot K (leftOf i)).2 ∨ ((knot K (leftOf i)).1 ≤ X ∧ X ≤ (knot K (rightOf K i)).1) → v.near (e + knotErr) (spotX V K i X) := by
   unfold knotRange at h
-  unfold partFits at hf
+  unfold spotFits at hf
   dsimp only at hf
   unfold spotX inPart at *
   generalize knot K (leftOf i) = l at *; generalize knot K (rightOf K i) = r at *
@@ -333,7 +333,7 @@ theorem below_mono {x y : Rat} (h : x ≤ y) : ∀ l : List Rat, below l x ≤ b
     · simp [c]
 
 /-- what is checked for a whole spline -/
-def knotsFit (K : List Point) : Bool := (List.range (K.length + 1)).all (partFits K)
+def knotsFit (K : List Point) : Bool := (List.range (K.length + 1)).all (spotFits K)
 
 theorem part_kind (h0 : K ≠ []) (hi : i ≤ K.length) : i ≠ 0 ∧ i < K.length ∨ (knot K (rightOf K i)).2 = (knot K (leftOf i)).2 := by
   have : 0 < K.length := List.length_pos_iff.2 h0
