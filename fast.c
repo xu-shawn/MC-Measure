@@ -115,8 +115,6 @@ static void build_rules(Rules *r, const uint64_t *nodes, int n, const int32_t (*
 
 /* ------------------------------------------------------------------------------------------------------- the terrain */
 
-/* the ridges value at a weirdness of 0 is -1, at 2/3 it is 1, at 4/3 -1 again and it can go on down to this */
-#define RIDGES_MIN -8.0
 #define VALLEY_MAX 0.42     /* the highest terrain where the ridges are not over -0.75 */
 
 /* piece i of a spline over the ridges, as the coefficients for powers of the distance from x0 */

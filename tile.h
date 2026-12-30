@@ -28,6 +28,7 @@ typedef struct { int n, axes; float peak; Side side[AXES]; } Pair;     /* axes: 
    places, c[i] is the one below at[i] in powers of the distance to at[i - 1] (for the first one to at[0]). Where it turns
    around between places is in turn, with the height there. Constants are curves too. hi: the highest number of all */
 #define RIDGES 9
+#define RIDGES_MIN -8.0f /* the ridges are never lower: -1 at a weirdness of 0, 1 at 2/3, and -6 at 3, that no noise can reach */
 #define PLACES 16        /* there is room for more, with FAR in the rest */
 #define CURVES 40
 typedef struct { float c[RIDGES + 1][7]; int deg, turns; float turn[6][2]; } Curve;

@@ -1210,7 +1210,8 @@ static Span find_depth(const Tile *t, const Span *x)
     vf w0 = x[W].lo * 1e-4f, w1 = x[W].hi * 1e-4f, u = vabs(w0), v = vabs(w1);
     vf a = blend((w0 < 0.0f) & (w1 > 0.0f), (vf){0}, vmin(u, v)), b = vmax(u, v);
     u = (vabs(a - 0.6666667f) - 0.33333334f) * -3.0f; v = (vabs(b - 0.6666667f) - 0.33333334f) * -3.0f;
-    p.r.lo = vmin(u, v); p.r.hi = blend((a < 0.6666667f) & (b > 0.6666667f), SPLAT(1.0f), vmax(u, v));
+    /* where the polynomials for weirdness don't reach it is -FAR..FAR, and with numbers like that the rounding would be too much */
+    p.r.lo = vmax(vmin(u, v), SPLAT(RIDGES_MIN)); p.r.hi = blend((a < 0.6666667f) & (b > 0.6666667f), SPLAT(1.0f), vmax(u, v));
     p.c0 = lowest(p.c.lo); p.c1 = highest(p.c.hi);
     p.e0 = lowest(p.e.lo); p.e1 = highest(p.e.hi);
     p.r0 = lowest(p.r.lo); p.r1 = highest(p.r.hi);
