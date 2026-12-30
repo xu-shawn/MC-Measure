@@ -161,16 +161,45 @@ theorem single_same {x : Rat} (h : IsSingle x) : toSingle x = x := by
       exact toSingle_exact (split_pow hn (by omega))
     · exact toSingle_exact (split_pow h3 h4)
 
+/-- a float from 0 on without the whole number before it is a float again -/
+theorem single_frac {x : Rat} (h : IsSingle x) (h0 : 0 ≤ x) : IsSingle (x - x.floor) := by
+  obtain ⟨m, k, h1, h2, h3⟩ := h
+  have P := pow_pos 149
+  have f1 := Rat.floor_le x
+  have f2 := Rat.lt_floor (x := x)
+  have f0 : (0 : Int) ≤ x.floor := Rat.le_floor_iff.2 h0
+  rcases Nat.lt_or_ge k 149 with hk | hk
+  · -- both are multiples of 2^k
+    have e : pow 149 = ((2 ^ (149 - k) : Nat) : Int) * pow k := by rw [show 149 = 149 - k + k by omega, pow_add, Nat.add_sub_cancel]; rfl
+    have K := pow_pos k
+    have d : (x - x.floor) * pow 149 = ((m - x.floor * (2 ^ (149 - k) : Nat) : Int) : Rat) * pow k := by
+      rw [← int_pow] at h3
+      rw [show (x - x.floor) * pow 149 = x * pow 149 - x.floor * pow 149 by grind, h3, e]; push_cast; grind
+    refine ⟨m - x.floor * (2 ^ (149 - k) : Nat), k, ?_, ?_, by rw [d, int_pow]⟩
+    · have a : (0 : Rat) ≤ ((m - x.floor * (2 ^ (149 - k) : Nat) : Int) : Rat) := by
+        refine Rat.le_of_mul_le_mul_right (c := pow k) ?_ K
+        rw [← d, Rat.zero_mul]; exact Rat.mul_nonneg (by grind) (Rat.le_of_lt P)
+      have : (0 : Int) ≤ m - x.floor * (2 ^ (149 - k) : Nat) := by exact_mod_cast a
+      omega
+    · have := Int.mul_nonneg f0 (Int.natCast_nonneg (2 ^ (149 - k))); omega
+  · -- it is a whole number itself
+    have e : x = ((m * (2 ^ (k - 149) : Nat) : Int) : Rat) := by
+      rw [← int_pow, split_pow (n := m) rfl hk] at h3
+      exact Rat.le_antisymm (scale (by rw [h3]; exact Rat.le_refl)) (scale (by rw [h3]; exact Rat.le_refl))
+    have z : x - x.floor = 0 := by rw [e, Rat.floor_intCast]; grind
+    rw [z]; exact ⟨0, 0, by decide, by decide, by decide +kernel⟩
+
 /-- **What a processor gets is possible.** (For a sum the numbers have to be floats or doubles, as adding 0 only changes nothing
 then) -/
 theorem one_all :
     (∀ a b, IsSingle a → IsSingle b → all.add a b (one.add a b)) ∧ (∀ a b, all.sub a b (one.sub a b)) ∧ (∀ a b, all.mul a b (one.mul a b)) ∧
     (∀ a, all.float a (one.float a)) ∧ (∀ a b, toDouble b = b → all.add2 a b (one.add2 a b)) ∧ (∀ a b, all.sub2 a b (one.sub2 a b)) ∧ (∀ a b, all.mul2 a b (one.mul2 a b)) ∧
-    (∀ a b, all.frac a b (one.frac a b)) ∧ (∀ a b, all.frac2 a b (one.frac2 a b)) :=
+    (∀ a, IsSingle a → 0 ≤ a → all.frac a a.floor (one.frac a a.floor)) ∧ (∀ a b, all.frac2 a b (one.frac2 a b)) :=
   ⟨fun a b ha hb => ⟨near_single _, fun h => by subst h; show toSingle (0 + b) = b; rw [Rat.zero_add]; exact single_same hb,
       fun h => by subst h; show toSingle (a + 0) = a; rw [Rat.add_zero]; exact single_same ha⟩,
     fun _ _ => near_single _, fun _ _ => Or.inr (near_single _), fun _ => ⟨near_single _, keeps_of (toSingle_eq _)⟩,
     fun a b hb => ⟨near_double _, fun h => by subst h; show toDouble (0 + b) = b; rw [Rat.zero_add]; exact hb⟩, fun _ _ => near_double _,
-    fun a b => ⟨near_double _, fun h => by subst h; show toDouble (0 * b) = 0; rw [Rat.zero_mul]; decide +kernel⟩, fun _ _ => ⟨near_single _, keeps_of (toSingle_eq _)⟩, fun _ _ => ⟨near_double _, keeps_of (toDouble_eq _)⟩⟩
+    fun a b => ⟨near_double _, fun h => by subst h; show toDouble (0 * b) = 0; rw [Rat.zero_mul]; decide +kernel⟩,
+    fun _ ha h0 => single_same (single_frac ha h0), fun _ _ => ⟨near_double _, keeps_of (toDouble_eq _)⟩⟩
 
 end MeasureProof

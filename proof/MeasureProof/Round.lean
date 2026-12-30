@@ -24,8 +24,8 @@ def Rounds2 (x r : Rat) : Prop := ab (r - x) ≤ (ab x + 1) / 9007199254740992
 /-- rounding never crosses 0 or 1, which are both a float and a double -/
 def Keeps (x r : Rat) : Prop := (0 ≤ x → 0 ≤ r) ∧ (x ≤ 1 → r ≤ 1)
 
-/-- the operations. What they give is in `m`: one number or a set of them. `frac` and `frac2` are `sub` and `sub2` as well, for places where it matters
-that the result stays in a lattice cell -/
+/-- the operations. What they give is in `m`: one number or a set of them. `frac` and `frac2` are `sub` and `sub2` as well, for `a - b` where `b` is the
+whole number before `a`: with doubles the result stays from 0 to 1, and with floats, for `a` from 0 on, it is exact -/
 structure Arith (m : Type → Type) where
   add : Rat → Rat → m Rat
   sub : Rat → Rat → m Rat
@@ -58,7 +58,7 @@ def all : Arith Can where
   add2 a b := fun r => Rounds2 (a + b) r ∧ (a = 0 → r = b)
   sub2 a b := Rounds2 (a - b)
   mul2 a b := fun r => Rounds2 (a * b) r ∧ (a = 0 → r = 0)
-  frac a b := fun r => Rounds (a - b) r ∧ Keeps (a - b) r
+  frac a b := fun r => r = a - b
   frac2 a b := fun r => Rounds2 (a - b) r ∧ Keeps (a - b) r
 
 /-- a number rounded to a double, with ties to the even one. (Not for numbers under 2^-1022) -/
