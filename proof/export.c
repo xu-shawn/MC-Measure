@@ -56,6 +56,14 @@ int main(void)
         printf("%s0x", !w ? "" : w % 6 ? ", " : ",\n     ");
         for (int c = r->ne[C]; c >= 0; c--) printf("%02X", r->lut[lut_index(r, t, h, e, w, c)]);
     }
-    printf("]]]]\n\nend MeasureProof.Tables\n");
+    printf("]]]]\n/-- the biomes that bridge across rivers, `BRIDGE`, each with its `cross` from `plan_init` -/\ndef bridges : List (Nat × List Nat) := [");
+    for (int b = 0, n = 0; b < 256; b++)
+    {
+        if (!BRIDGE[b]) continue;
+        const int *c = plan_for(b)->cross;
+        printf("%s(%d, [%d, %d, %d, %d])", n ? n % 5 ? ", " : ",\n  " : "\n  ", b, c[0], c[1], c[2], c[3]);
+        n++;
+    }
+    printf("]\n\nend MeasureProof.Tables\n");
     return 0;
 }

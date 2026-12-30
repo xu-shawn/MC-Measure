@@ -2200,5 +2200,10 @@ def lut : List (List (List (List Nat))) := [
     [0xB8B8B8022C2C0E, 0x020202022C2C0E, 0x020202022C2C0E, 0x020202022C2C0E, 0xB8B8B8022C2C0E, 0xB8B8B8022C2C0E,
      0xB8B8B8072C2C0E, 0xB8B8B8072C2C0E, 0xB8B8B8022C2C0E, 0xB8B8B8022C2C0E, 0xB8B8B8022C2C0E, 0x020202022C2C0E,
      0x020202022C2C0E, 0x020202022C2C0E, 0xB8B8B8022C2C0E]]]]
+/-- the biomes that bridge across rivers, `BRIDGE`, each with its `cross` from `plan_init` -/
+def bridges : List (Nat × List Nat) := [
+  (1, [7, 11, 7, 11]), (2, [7, 11, 7, 11]), (4, [7, 11, 7, 11]), (5, [7, 11, 7, 11]), (12, [7, 11, 7, 11]),
+  (16, [7, 11, 7, 11]), (25, [7, 11, 7, 11]), (26, [7, 11, 7, 11]), (29, [7, 11, 7, 11]), (30, [7, 11, 7, 11]),
+  (35, [7, 11, 7, 11]), (37, [7, 11, 7, 11]), (38, [7, 11, 7, 11]), (178, [7, 11, 30, 5]), (179, [7, 11, 12, 140])]
 
 end MeasureProof.Tables

@@ -463,27 +463,31 @@ abbrev tiny : Rat := 1 / 16000000
 /-- the calculated range of one difference is right up to a small part of the numbers in it -/
 def Near (l h g : Rat) : Prop := l ≤ g + tiny * vmax (-l) h ∧ g ≤ h + tiny * vmax (-l) h
 
-theorem side_near (F : Floats) {P Q g : Rat} {inn : Prop} [Decidable inn]
+theorem side_near (F : Floats) {P Q g : Rat} {inn : Prop} [Decidable inn] (cP : On 50 P) (cQ : On 50 Q)
     (h1 : P ≤ g ∨ Q ≤ g ∨ (inn ∧ 0 ≤ g)) (h2 : g ≤ P ∨ g ≤ Q ∨ (inn ∧ g ≤ 0)) :
     Near (if inn then vmin (vmin (F.round P) (F.round Q)) 0 else vmin (F.round P) (F.round Q))
       (if inn then vmax (vmax (F.round P) (F.round Q)) 0 else vmax (F.round P) (F.round Q)) g := by
-  have p1 := F.pos P; have p2 := F.neg P; have q1 := F.pos Q; have q2 := F.neg Q
+  have p1 := F.pos P (cP.more 50); have p2 := F.neg P (cP.more 50); have q1 := F.pos Q (cQ.more 50); have q2 := F.neg Q (cQ.more 50)
   generalize F.round P = p at *
   generalize F.round Q = q at *
   unfold Near vmax vmin tiny
   constructor <;> repeat' split
   all_goals grind
 
-theorem depth_near (F : Floats) {P Q g k : Rat} {inn up dn : Prop} [Decidable inn] [Decidable up] [Decidable dn]
+theorem depth_near (F : Floats) {P Q g k : Rat} {inn up dn : Prop} [Decidable inn] [Decidable up] [Decidable dn] (cP : On 50 P) (cQ : On 50 Q)
     (hu : up ↔ 0 < k) (hd : dn ↔ k < 0) (h1 : P ≤ g ∨ Q ≤ g ∨ (k < 0 ∧ inn ∧ k ≤ g)) (h2 : g ≤ P ∨ g ≤ Q ∨ (0 < k ∧ inn ∧ g ≤ k))
     (h3 : 0 < k → P ≤ k ∧ Q ≤ k ∧ g ≤ k) (h4 : k < 0 → k ≤ P ∧ k ≤ Q ∧ k ≤ g) :
     Near (if dn ∧ inn then k else vmin (F.round P) (F.round Q)) (if up ∧ inn then k else vmax (F.round P) (F.round Q)) g := by
-  have p1 := F.pos P; have p2 := F.neg P; have q1 := F.pos Q; have q2 := F.neg Q
+  have p1 := F.pos P (cP.more 50); have p2 := F.neg P (cP.more 50); have q1 := F.pos Q (cQ.more 50); have q2 := F.neg Q (cQ.more 50)
   generalize F.round P = p at *
   generalize F.round Q = q at *
   unfold Near vmax vmin tiny
   constructor <;> repeat' split
   all_goals grind
+
+theorem On.vmax {k : Nat} {x y : Rat} (hx : On k x) (hy : On k y) : On k (vmax x y) := by unfold MeasureProof.vmax; split <;> assumption
+theorem On.ite {k : Nat} {c : Prop} [Decidable c] {x y : Rat} (hx : On k x) (hy : On k y) : On k (if c then x else y) := by split <;> assumption
+theorem On.vmin {k : Nat} {x y : Rat} (hx : On k x) (hy : On k y) : On k (vmin x y) := by unfold MeasureProof.vmin; split <;> assumption
 
 /-- the sums after some steps: `t` is the exact sum of what `sum` adds up, and `e` how much of it they can be off by -/
 structure Sums.Near (x : Sums) (g t e : Rat) : Prop where
@@ -493,12 +497,14 @@ structure Sums.Near (x : Sums) (g t e : Rat) : Prop where
   hi' : x.hi ≤ t + e * t
   sum : t - e * t ≤ x.sum
   pos : 0 ≤ t
+  on : On 50 x.lo ∧ On 50 x.hi ∧ On 50 x.sum
 
 theorem Sums.near_add (F : Floats) {x : Sums} {g t e : Rat} (h : x.Near g t e) (e1 : tiny ≤ e) (e2 : e ≤ 1 / 1000) {l r d : Rat}
-    (hd : MeasureProof.Near l r d) (h0 : x.sum ≤ t + e * t) :
+    (hd : MeasureProof.Near l r d) (cl : On 50 l) (cr : On 50 r) (h0 : x.sum ≤ t + e * t) :
     (Sums.mk (F.add x.lo l) (F.add x.hi r) (F.add x.sum (vmax (-l) r))).Near (g + d) (t + vmax (-l) r) (e + tiny) ∧
       F.add x.sum (vmax (-l) r) ≤ (t + vmax (-l) r) + (e + tiny) * (t + vmax (-l) r) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, c1, c2, c3⟩ := h
+  have cm := cl.neg.vmax cr
   obtain ⟨b1, b2⟩ := hd
   have m1 : -l ≤ vmax (-l) r := by unfold vmax; split <;> grind
   have m2 : r ≤ vmax (-l) r := by unfold vmax; split <;> grind
@@ -508,9 +514,10 @@ theorem Sums.near_add (F : Floats) {x : Sums} {g t e : Rat} (h : x.Near g t e) (
   have x2 : tiny * m ≤ e * m := Rat.mul_le_mul_of_nonneg_right e1 m0
   have x3 : e * t ≤ 1 / 1000 * t := Rat.mul_le_mul_of_nonneg_right e2 a6
   have x4 : 0 ≤ e * t := Rat.mul_nonneg (by unfold tiny at e1; grind) a6
-  have r1 := F.pos (x.lo + l); have r2 := F.neg (x.lo + l)
-  have r3 := F.pos (x.hi + r); have r4 := F.neg (x.hi + r)
-  have r5 := F.pos (x.sum + m)
+  have k1 := F.keeps _ (c1.add cl); have k2 := F.keeps _ (c2.add cr); have k3 := F.keeps _ (c3.add cm)
+  have r1 := F.pos (x.lo + l) ((c1.add cl).more 50); have r2 := F.neg (x.lo + l) ((c1.add cl).more 50)
+  have r3 := F.pos (x.hi + r) ((c2.add cr).more 50); have r4 := F.neg (x.hi + r) ((c2.add cr).more 50)
+  have r5 := F.pos (x.sum + m) ((c3.add cm).more 50)
   unfold Floats.add
   generalize F.round (x.lo + l) = lo at *
   generalize F.round (x.hi + r) = hi at *
@@ -518,7 +525,7 @@ theorem Sums.near_add (F : Floats) {x : Sums} {g t e : Rat} (h : x.Near g t e) (
   generalize e * t = et at *
   generalize e * m = em at *
   unfold tiny at *
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, k1, k2, k3⟩, ?_⟩
   all_goals (try dsimp only)
   all_goals (try rw [x1])
   all_goals grind
@@ -613,7 +620,7 @@ theorem cut_spec {x : Span} {n : Int} (h : x.hasInt n) (hn : -1000000 ≤ n ∧ 
 
 theorem duelSide_near (F : Floats) {y : Nat → Span} {i j a : Nat} (hi : i < biomes) (hj : j < biomes) (ha : a < 5) {n m M : Int}
     (hy : y a = ⟨m, M⟩) (h1 : -1000000 ≤ m) (h2 : m ≤ n) (h3 : n ≤ M) (h4 : M ≤ 1000000) :
-    ∃ l h, Near l h (gap (lowOf i a) (highOf i a) (lowOf j a) (highOf j a) n : Int) ∧
+    ∃ l h, (Near l h (gap (lowOf i a) (highOf i a) (lowOf j a) (highOf j a) n : Int) ∧ On 50 l ∧ On 50 h) ∧
       ∀ x, duelSide F y x ⟨a, lowOf i a, highOf i a, lowOf j a, highOf j a⟩ = ⟨F.add x.lo l, F.add x.hi h, F.add x.sum (vmax (-l) h)⟩ := by
   obtain ⟨p1, p2, p3, p4, p5⟩ := proper_ranges i hi a ha
   obtain ⟨q1, q2, q3, q4, q5⟩ := proper_ranges j hj a ha
@@ -626,7 +633,9 @@ theorem duelSide_near (F : Floats) {y : Nat → Span} {i j a : Nat} (hi : i < bi
     squares_eq F (out_bound (by omega) (by omega) (by omega)) (out_bound (by omega) (by omega) (by omega)),
     squares_eq F (out_bound (by omega) (by omega) (by omega)) (out_bound (by omega) (by omega) (by omega))]
   obtain ⟨r1, r2⟩ := gap_range p1 q1 h2 h3
-  refine side_near F ?_ ?_
+  have o1 := F.keeps _ (On.int 50 (out m (lowOf j a) (highOf j a) * out m (lowOf j a) (highOf j a) - out m (lowOf i a) (highOf i a) * out m (lowOf i a) (highOf i a)))
+  have o2 := F.keeps _ (On.int 50 (out M (lowOf j a) (highOf j a) * out M (lowOf j a) (highOf j a) - out M (lowOf i a) (highOf i a) * out M (lowOf i a) (highOf i a)))
+  refine ⟨side_near F (On.int _ _) (On.int _ _) ?_ ?_, .ite ((o1.vmin o2).vmin (On.int 50 0)) (o1.vmin o2), .ite ((o1.vmax o2).vmax (On.int 50 0)) (o1.vmax o2)⟩
   · rcases r1 with r | r | r
     · exact Or.inl (Rat.intCast_le_intCast.2 r)
     · exact Or.inr (Or.inl (Rat.intCast_le_intCast.2 r))
@@ -638,7 +647,7 @@ theorem duelSide_near (F : Floats) {y : Nat → Span} {i j a : Nat} (hi : i < bi
 
 theorem duelDepth_near (F : Floats) {y : Span} {i j : Nat} (hi : i < biomes) (hj : j < biomes) (hne : i ≠ j) {n m M : Int}
     (hy : y = ⟨m, M⟩) (h1 : -1000000 ≤ m) (h2 : m ≤ n) (h3 : n ≤ M) (h4 : M ≤ 1000000) :
-    ∃ l h, Near l h (gapDepth i j n : Int) ∧ duelDepth F y i j = ⟨l, h, vmax (-l) h⟩ := by
+    ∃ l h, (Near l h (gapDepth i j n : Int) ∧ On 50 l ∧ On 50 h) ∧ duelDepth F y i j = ⟨l, h, vmax (-l) h⟩ := by
   refine ⟨_, _, ?_, rfl⟩
   have hb : ∀ k < biomes, ∀ x : Int, -1000000 ≤ x ∧ x ≤ 1000000 → 0 ≤ outDepth k x ∧ outDepth k x ≤ 1012001 := by
     intro k hk x hx
@@ -659,7 +668,9 @@ theorem duelDepth_near (F : Floats) {y : Span} {i j : Nat} (hi : i < biomes) (hj
   have e2 : ((4999 : Int) : Rat) = 4999 := rfl
   have e0 : ((0 : Int) : Rat) = 0 := rfl
   have pk := fun v => peak_most hi hj hne v
-  refine depth_near F (k := (peak i j : Rat)) Rat.intCast_pos.symm Rat.intCast_neg_iff.symm ?_ ?_ ?_ ?_
+  have o1 := F.keeps _ (On.int 50 (outDepth j m * outDepth j m - outDepth i m * outDepth i m))
+  have o2 := F.keeps _ (On.int 50 (outDepth j M * outDepth j M - outDepth i M * outDepth i M))
+  refine ⟨depth_near F (k := (peak i j : Rat)) (On.int _ _) (On.int _ _) Rat.intCast_pos.symm Rat.intCast_neg_iff.symm ?_ ?_ ?_ ?_, .ite (On.int _ _) (o1.vmin o2), .ite (On.int _ _) (o1.vmax o2)⟩
   · rcases r1 with r | r | r
     · exact Or.inl (Rat.intCast_le_intCast.2 r)
     · exact Or.inr (Or.inl (Rat.intCast_le_intCast.2 r))
@@ -675,7 +686,7 @@ theorem duelDepth_near (F : Floats) {y : Span} {i j : Nat} (hi : i < biomes) (hj
     have h : peak i j < 0 := by exact_mod_cast h
     exact ⟨Rat.intCast_le_intCast.2 ((pk m).2 h), Rat.intCast_le_intCast.2 ((pk M).2 h), Rat.intCast_le_intCast.2 ((pk n).2 h)⟩
 
-theorem sides_near (F : Floats) {y : Nat → Span} {i j : Nat} (n : Nat → Int) (ok : ∀ s ∈ sides i j, ∃ l h, Near l h (gap s.l0 s.h0 s.l1 s.h1 (n s.axis) : Int) ∧
+theorem sides_near (F : Floats) {y : Nat → Span} {i j : Nat} (n : Nat → Int) (ok : ∀ s ∈ sides i j, ∃ l h, (Near l h (gap s.l0 s.h0 s.l1 s.h1 (n s.axis) : Int) ∧ On 50 l ∧ On 50 h) ∧
       ∀ x, duelSide F y x s = ⟨F.add x.lo l, F.add x.hi h, F.add x.sum (vmax (-l) h)⟩) :
     ∀ (l : List Side), (∀ s ∈ l, s ∈ sides i j) → ∀ (x : Sums) (g : Int) (t e : Rat), x.Near g t e → x.sum ≤ t + e * t → tiny ≤ e → e + l.length * tiny ≤ 1 / 1000 →
       ∃ t', (l.foldl (duelSide F y) x).Near ((g + (l.map fun s => gap s.l0 s.h0 s.l1 s.h1 (n s.axis)).sum : Int) : Rat) t' (e + l.length * tiny)
@@ -688,7 +699,7 @@ theorem sides_near (F : Floats) {y : Nat → Span} {i j : Nat} (n : Nat → Int)
     have hpos : (0 : Rat) ≤ l.length := by exact_mod_cast Nat.zero_le _
     rw [hlen] at h2 ⊢
     have h2' : e ≤ 1 / 1000 := by unfold tiny at *; grind
-    obtain ⟨h5, h6⟩ := Sums.near_add F h h1 h2' h3 h0
+    obtain ⟨h5, h6⟩ := Sums.near_add F h h1 h2' h3.1 h3.2.1 h3.2.2 h0
     have ih := sides_near F n ok l (fun s hs => hl s (List.mem_cons_of_mem _ hs)) (duelSide F y x s) (g + gap s.l0 s.h0 s.l1 s.h1 (n s.axis)) _ (e + tiny)
       (by rw [h4, Rat.intCast_add]; exact h5) (by rw [h4]; exact h6) (by unfold tiny at *; grind) (by unfold tiny at *; grind)
     obtain ⟨t', ih⟩ := ih
@@ -711,7 +722,7 @@ theorem duel_spec (F : Floats) {x : Nat → Span} {i j : Nat} (hi : i < biomes) 
     unfold sides; rw [List.length_map]; exact Nat.le_trans (List.length_filter_le _ _) (by simp)
   obtain ⟨m, M, h0, h1, h2, h3, h4⟩ := cut_spec hD (hs _)
   obtain ⟨l, h, h5, h6⟩ := duelDepth_near F hi hj hne h0 h1 h2 h3 h4
-  have ok : ∀ s ∈ sides i j, ∃ l h, Near l h (gap s.l0 s.h0 s.l1 s.h1 (np (place s.axis)) : Int) ∧
+  have ok : ∀ s ∈ sides i j, ∃ l h, (Near l h (gap s.l0 s.h0 s.l1 s.h1 (np (place s.axis)) : Int) ∧ On 50 l ∧ On 50 h) ∧
       ∀ z, duelSide F (fun a => cut (x a)) z s = ⟨F.add z.lo l, F.add z.hi h, F.add z.sum (vmax (-l) h)⟩ := by
     intro s hm
     obtain ⟨ha, e⟩ := axis s hm
@@ -722,12 +733,13 @@ theorem duel_spec (F : Floats) {x : Nat → Span} {i j : Nat} (hi : i < biomes) 
   have start : (duelDepth F (cut (x D)) i j).Near (gapDepth i j (np (place D)) : Int) (vmax (-l) h) tiny ∧
       (duelDepth F (cut (x D)) i j).sum ≤ vmax (-l) h + tiny * vmax (-l) h := by
     rw [h6]
-    obtain ⟨n1, n2⟩ := h5
+    obtain ⟨⟨n1, n2⟩, c1, c2⟩ := h5
+    have cm := c1.neg.vmax c2
     have m1 : -l ≤ vmax (-l) h := by unfold vmax; split <;> grind
     have m2 : h ≤ vmax (-l) h := by unfold vmax; split <;> grind
     generalize vmax (-l) h = mm at *
     unfold tiny at *
-    refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+    refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, c1, c2, cm⟩, ?_⟩
     all_goals (try dsimp only)
     all_goals grind
   have lenR : ((sides i j).length : Rat) ≤ 5 := by exact_mod_cast len
@@ -735,12 +747,20 @@ theorem duel_spec (F : Floats) {x : Nat → Span} {i j : Nat} (hi : i < biomes) 
   rw [← distOf_sub np hi hj] at ht
   rw [show duel F (fun a => cut (x a)) i j = (sides i j).foldl (duelSide F fun a => cut (x a)) (duelDepth F (cut (x D)) i j) from rfl]
   generalize (sides i j).foldl (duelSide F fun a => cut (x a)) (duelDepth F (cut (x D)) i j) = z at ht
-  obtain ⟨a1, a2, a3, a4, a5, a6⟩ := ht
+  obtain ⟨a1, a2, a3, a4, a5, a6, _, _, c3⟩ := ht
   have he : (tiny + (sides i j).length * tiny) * t ≤ 6 * tiny * t := Rat.mul_le_mul_of_nonneg_right (by unfold tiny; grind) a6
   have len0 : (0 : Rat) ≤ (sides i j).length := by exact_mod_cast Nat.zero_le _
   have he0 : 0 ≤ (tiny + (sides i j).length * tiny) * t := Rat.mul_nonneg (by unfold tiny; grind) a6
   generalize (tiny + (sides i j).length * tiny) * t = et at *
-  have r := F.pos (z.sum * millionth) (by unfold millionth tiny at *; grind)
+  have cz : On 100 (z.sum * millionth) := by
+    obtain ⟨n, hn⟩ := c3
+    refine ⟨n * 8796093 * 128, ?_⟩
+    have e1 : ((2 ^ 100 : Nat) : Rat) = (2 ^ 50 : Nat) * 1125899906842624 := by decide +kernel
+    rw [show ((n * 8796093 * 128 : Int) : Rat) = n * 8796093 * 128 by push_cast; rfl, ← hn, e1]
+    unfold millionth
+    generalize ((2 ^ 50 : Nat) : Rat) = u
+    grind
+  have r := F.pos (z.sum * millionth) cz (by unfold millionth tiny at *; grind)
   unfold Floats.mul
   generalize F.round (z.sum * millionth) = lim at *
   unfold millionth tiny at *

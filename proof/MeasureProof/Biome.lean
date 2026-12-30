@@ -220,8 +220,8 @@ theorem climateToBiome_first {np : NP} (h : Small np) {a b : List Nat} {n : Nat}
   · rw [h2, show leavesOf Tables.steps true 0 = leaves from rfl, h1]; rfl
 
 /-- and in any case it finds one of the closest -/
-theorem climateToBiome_min {np : NP} (h : Small np) : ∃ n ∈ leafNodes, climateToBiome np = (n >>> 48) &&& 0xff ∧
-    ∀ m ∈ leafNodes, nodeDist np n ≤ nodeDist np m := by
+theorem climateToBiome_split {np : NP} (h : Small np) : ∃ a n b, leafNodes = a ++ n :: b ∧ climateToBiome np = (n >>> 48) &&& 0xff ∧
+    (∀ m ∈ a, nodeDist np n < nodeDist np m) ∧ ∀ m ∈ b, nodeDist np n ≤ nodeDist np m := by
   -- the first of the closest ones
   have first : ∀ (l : List Nat), l ≠ [] → ∃ a n b, l = a ++ n :: b ∧ (∀ m ∈ a, nodeDist np n < nodeDist np m) ∧ ∀ m ∈ b, nodeDist np n ≤ nodeDist np m := by
     intro l
@@ -245,7 +245,12 @@ theorem climateToBiome_min {np : NP} (h : Small np) : ∃ n ∈ leafNodes, clima
     have := caves_there
     rw [h0] at this
     simp [caves, Tables.caves] at this)
-  refine ⟨n, by rw [e]; simp, climateToBiome_first h e h1 h2, fun m hm => ?_⟩
+  exact ⟨a, n, b, e, climateToBiome_first h e h1 h2, h1, h2⟩
+
+theorem climateToBiome_min {np : NP} (h : Small np) : ∃ n ∈ leafNodes, climateToBiome np = (n >>> 48) &&& 0xff ∧
+    ∀ m ∈ leafNodes, nodeDist np n ≤ nodeDist np m := by
+  obtain ⟨a, n, b, e, h0, h1, h2⟩ := climateToBiome_split h
+  refine ⟨n, by rw [e]; simp, h0, fun m hm => ?_⟩
   rw [e, List.mem_append, List.mem_cons] at hm
   rcases hm with hm | rfl | hm
   · have := h1 m hm; omega
