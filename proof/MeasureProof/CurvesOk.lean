@@ -15,6 +15,7 @@ theorem upto_next {P : Nat → Prop} {n : Nat} (h : P n) (k : ∀ k < n, P k) : 
   · exact k j h1
   · rw [h1]; exact h
 
+set_option maxHeartbeats 4000000 in
 /-- they are never steeper than 7, and what `curve_range` finds is right up to 25 in 2^-24 -/
 theorem curves_ok : ∀ k < 27, curveOk u 7 (15 * u) 4 k = true := by
   iterate 27 refine upto_next (by decide +kernel) ?_
