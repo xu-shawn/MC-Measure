@@ -12,7 +12,7 @@ variable {m : Type → Type} [Monad m] (A : Arith m)
 
 /-- the place on the lattice in one direction: the lattice point before it, and the distance from there. `x0` is the middle of the block, `lo` the lowest
 `tu` of the cells and `tu` the one of this cell. The first of the block's lattice points is `gx` in C -/
-def along (f4 x0 lo tu : Rat) : m (Int × Rat) := do
+def onLattice (f4 x0 lo tu : Rat) : m (Int × Rat) := do
   let g ← A.add2 (← A.mul2 lo f4) (← A.sub2 x0 (1 / 1000))
   let fx ← A.float (← A.sub2 x0 g.floor)
   let x ← A.add fx (← A.mul tu f4)
@@ -25,8 +25,8 @@ def middle (start f origin : Rat) (b : Nat) : m Rat := do
 /-- one octave in `add_cells` -/
 def octaveAt (amp f : Rat) (p : Perlin) (startx startz : Rat) (bx bz : Nat) (lou lov tu tv : Rat) : m Rat := do
   let f4 ← A.float (4 * f)
-  let x ← along A f4 (← middle A startx f p.a bx) lou tu
-  let z ← along A f4 (← middle A startz f p.c bz) lov tv
+  let x ← onLattice A f4 (← middle A startx f p.a bx) lou tu
+  let z ← onLattice A f4 (← middle A startz f p.c bz) lov tv
   cellOf A (← nodes A amp p.b p.field x.1 z.1) x.2 z.2
 end
 
@@ -90,7 +90,7 @@ theorem along_mid {y c fx t p x W : Rat} (e5 : ab (c - y) ≤ 1 / 1000 * u) (e6 
 def alongOff (f U e D : Rat) : Rat := D + 4 * f * e + (20 * (f * U) + 21 / 10) * u + 20 * speck
 
 theorem along_off {f f4 x0 X lo tu T U e D : Rat} {r : Int × Rat} (hf : 0 ≤ f) (f1 : f ≤ 1) (h4 : ab (f4 - 4 * f) ≤ u * (4 * f) + speck) (f40 : 0 ≤ f4) (hx : ab (x0 - X) ≤ D) (hx1 : ab x0 ≤ 1000000000)
-    (hlo : lo ≤ tu) (hl : ab lo ≤ U) (ht : ab tu ≤ U) (hT : ab (tu - T) ≤ e) (U1 : U ≤ 10) (h : along all f4 x0 lo tu r) :
+    (hlo : lo ≤ tu) (hl : ab lo ≤ U) (ht : ab tu ≤ U) (hT : ab (tu - T) ≤ e) (U1 : U ≤ 10) (h : onLattice all f4 x0 lo tu r) :
     0 ≤ r.2 ∧ r.2 ≤ 1 ∧ ab (r.1 + r.2 - (X + 4 * f * T)) ≤ alongOff f U e D := by
   obtain ⟨a, h1, b, h2, g, h3, c, h5, fx, h6, p, h7, x, h8, dx, h9, rfl⟩ := h
   have U0 := Rat.le_trans (ab_nonneg _) hl
@@ -194,7 +194,7 @@ structure Placed (k : Consts) (i : Nat) (S lo t : Rat) : Prop where
   low : lo ≤ t
   most : ab lo ≤ (blockEst k).m + (blockEst k).e
 
-theorem octave_ours {k : Consts} {amp f : Rat} {p : Perlin} (hp : p.Ok) (hs : Scale amp) (hf : 0 ≤ f) (f1 : f ≤ 1) (hk : (blockEst k).m + (blockEst k).e ≤ 10) {tx tz : Int} (hx : Near tx) (hz : Near tz)
+theorem octave_ours {k : Consts} {amp f : Rat} {p : Perlin} (hp : p.Ok) (hs : Scale amp) (hf : 0 ≤ f) (f1 : f ≤ 1) (hk : (blockEst k).m + (blockEst k).e ≤ 10) {tx tz : Int} (hx : Close tx) (hz : Close tz)
     {bx bz i j : Nat} (hbx : bx < 8) (hbz : bz < 8) {S S' lou lov tu tv r : Rat} (pu : Placed k i S lou tu) (pv : Placed k j S' lov tv)
     (h : octaveAt all amp f p (tile0 tx) (tile0 tz) bx bz lou lov tu tv r) :
     ab (r - amp * p.exact f (((64 * tx + (8 * bx + i : Nat) : Int) : Rat) + S) (((64 * tz + (8 * bz + j : Nat) : Int) : Rat) + S')) ≤ amp * cellOff k f := by

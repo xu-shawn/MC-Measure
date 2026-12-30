@@ -23,16 +23,16 @@ structure Perlin.Ok (p : Perlin) : Prop where
   c : 0 ≤ p.c ∧ p.c ≤ 256
 
 /-- a whole number as a `uint8_t` -/
-def byte (i : Int) : Nat := (i % 256).toNat
+def last8 (i : Int) : Nat := (i % 256).toNat
 
 /-- the gradient of a lattice point -/
-def Perlin.field (p : Perlin) : Field := fun i j k => grad (p.d (byte (p.d (byte (p.d (byte i) + j)) + k)))
+def Perlin.field (p : Perlin) : Field := fun i j k => grad (p.d (last8 (p.d (last8 (p.d (last8 i) + j)) + k)))
 
 theorem Perlin.field_two (p : Perlin) : p.field.Two := fun _ _ _ => grad_two _
 
 /-- `v[k]` with `aa`, `ab`, `ba`, `bb` in `samplePerlinf`: the gradients at the corners of the cell with the first corner `ix iy iz` -/
 def Perlin.corners (p : Perlin) (ix iy iz : Int) : Corners := fun i j k =>
-  grad (p.d (byte ((p.d (byte ((p.d (byte ix + i) : Int) + byte iy) + j) : Int) + byte iz) + k))
+  grad (p.d (last8 ((p.d (last8 ((p.d (last8 ix + i) : Int) + last8 iy) + j) : Int) + last8 iz) + k))
 
 section
 variable {m : Type → Type} [Monad m] (A : Arith m)
@@ -42,14 +42,14 @@ def wrap (x : Rat) : Rat :=
   if -167772159999999960 / 10000000000 ≤ x ∧ x < 167772159999999960 / 10000000000 then x else x - (x / 33554432 + 1 / 2).floor * 33554432
 
 /-- `(float)(x - ix)`, with `ix = floor(x)` -/
-def part (x : Rat) : m Rat := do A.float (← A.frac2 x x.floor)
+def fromCell (x : Rat) : m Rat := do A.float (← A.frac2 x x.floor)
 
 /-- `samplePerlinf` -/
 def samplePerlinf (p : Perlin) (x y z : Rat) : m Rat := do
   let x ← A.add2 (wrap x) p.a
   let y ← A.add2 (wrap y) p.b
   let z ← A.add2 (wrap z) p.c
-  cellNoise A (p.corners x.floor y.floor z.floor) (← part A x) (← part A y) (← part A z)
+  cellNoise A (p.corners x.floor y.floor z.floor) (← fromCell A x) (← fromCell A y) (← fromCell A z)
 
 /-- an octave of `sampleDoublePerlinf`: `lacunarity` and `amp[i]`, and the noises of the two halves -/
 structure Pair2 where
@@ -89,21 +89,21 @@ theorem loop_spec {α : Type} {P : Nat → α → Prop} {f : Nat → α → Can 
 
 /-! ## The gradients are the right ones -/
 
-theorem byte_lt (i : Int) : byte i < 256 := by unfold byte; omega
+theorem last8_lt (i : Int) : last8 i < 256 := by unfold last8; omega
 
-theorem byte_next {p : Perlin} (hp : p.Ok) (n m : Int) {i : Nat} (hi : i < 2) (h : n = m) : p.d (byte n + i) = p.d (byte (m + i)) := by
+theorem last8_next {p : Perlin} (hp : p.Ok) (n m : Int) {i : Nat} (hi : i < 2) (h : n = m) : p.d (last8 n + i) = p.d (last8 (m + i)) := by
   subst h
-  rcases (by unfold byte; omega : byte n + i = byte (n + i) ∨ (byte n + i = 256 ∧ byte (n + i) = 0)) with h | h
+  rcases (by unfold last8; omega : last8 n + i = last8 (n + i) ∨ (last8 n + i = 256 ∧ last8 (n + i) = 0)) with h | h
   · rw [h]
   · rw [h.1, h.2, hp.last]
 
-theorem byte_mod (a : Nat) (i : Int) : byte ((a : Int) + byte i) = byte (a + i) := by unfold byte; omega
+theorem last8_mod (a : Nat) (i : Int) : last8 ((a : Int) + last8 i) = last8 (a + i) := by unfold last8; omega
 
 theorem corners_field {p : Perlin} (hp : p.Ok) (ix iy iz : Int) {i j k : Nat} (hi : i < 2) (hj : j < 2) (hk : k < 2) :
     p.corners ix iy iz i j k = corners p.field ix iy iz i j k := by
   unfold Perlin.corners corners Perlin.field
-  rw [byte_next hp _ _ hk rfl, byte_next hp _ _ hj rfl, byte_next hp _ _ hi rfl]
-  have e : ∀ (a b : Nat) (n : Int), byte ((a : Int) + byte n + b) = byte (a + (n + b)) := by intro a b n; unfold byte; omega
+  rw [last8_next hp _ _ hk rfl, last8_next hp _ _ hj rfl, last8_next hp _ _ hi rfl]
+  have e : ∀ (a b : Nat) (n : Int), last8 ((a : Int) + last8 n + b) = last8 (a + (n + b)) := by intro a b n; unfold last8; omega
   rw [e, e]
 
 theorem noise_congr {g h : Corners} (H : ∀ i < 2, ∀ j < 2, ∀ k < 2, g i j k = h i j k) (x y z : Rat) : noise g x y z = noise h x y z := by
@@ -170,7 +170,7 @@ theorem place_off {G : Field} (hG : G.Two) {i k : Int} {X Y Z dx dy dz r h : Rat
 /-- a distance as a float: half a unit, and what the double before was off -/
 def halfUnit : Rat := u / 2 + 1 / 1000 * u
 
-theorem part_off {x r : Rat} (h : part all x r) : 0 ≤ r ∧ r ≤ 1 ∧ ab (x.floor + r - x) ≤ halfUnit := by
+theorem fromCell_off {x r : Rat} (h : fromCell all x r) : 0 ≤ r ∧ r ≤ 1 ∧ ab (x.floor + r - x) ≤ halfUnit := by
   obtain ⟨s, ⟨h1, h2⟩, h3, h4⟩ := h
   have f := frac_le x
   have s0 := h2.1 f.1; have s1 := h2.2 f.2
@@ -207,7 +207,7 @@ theorem perlin_game {p : Perlin} (hp : p.Ok) {x y z X Z r v b : Rat} (h : sample
   have c0 : ab p.c ≤ 256 := by rw [ab_of_nonneg hp.c.1]; exact hp.c.2
   have ex := place2 h1.1 hx (b := b + 256) (by have := ab_add x p.a; grind)
   have ez := place2 h3.1 hz (b := b + 256) (by have := ab_add z p.c; grind)
-  have d1 := part_off h4; have d2 := part_off h5; have d3 := part_off h6
+  have d1 := fromCell_off h4; have d2 := fromCell_off h5; have d3 := fromCell_off h6
   have n := game_off (g := p.corners x'.floor p.b.floor z'.floor) (fun _ _ _ => grad_two _) d1.1 d1.2.1 d2.1 d2.2.1 d3.1 d3.2.1 h7
   rw [noise_congr (g := p.corners x'.floor p.b.floor z'.floor) (h := corners p.field x'.floor p.b.floor z'.floor) (fun i hi j hj k hk => corners_field hp _ _ _ hi hj hk)] at n
   have hf := p.field_two
@@ -233,7 +233,7 @@ theorem perlin_side {p : Perlin} (hp : p.Ok) {x y z X Y r v b : Rat} (h : sample
   have b0 : ab p.b ≤ 256 := by rw [ab_of_nonneg hp.b.1]; exact hp.b.2
   have ex := place2 h1.1 hx (b := b + 256) (by have := ab_add x p.a; grind)
   have ey := place2 h2.1 hy (b := b + 256) (by have := ab_add y p.b; grind)
-  have d1 := part_off h4; have d2 := part_off h5; have d3 := part_off h6
+  have d1 := fromCell_off h4; have d2 := fromCell_off h5; have d3 := fromCell_off h6
   have n := game_off (g := p.corners x'.floor y'.floor p.c.floor) (fun _ _ _ => grad_two _) d1.1 d1.2.1 d2.1 d2.2.1 d3.1 d3.2.1 h7
   rw [noise_congr (g := p.corners x'.floor y'.floor p.c.floor) (h := corners p.field x'.floor y'.floor p.c.floor) (fun i hi j hj k hk => corners_field hp _ _ _ hi hj hk),
     ← noise_jki] at n

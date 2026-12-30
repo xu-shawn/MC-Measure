@@ -64,7 +64,7 @@ theorem toSingle_eq (x : Rat) : toSingle x * pow 149 = onto ((size (x * pow 149)
   unfold toSingle onto expo; rw [div_mul]
 
 /-- rounding with a number of bits, for numbers that are a multiple of `2^-E` -/
-theorem keeps_of {x r : Rat} {b E : Nat} (h : r * pow E = onto ((size (x * pow E)).floor.toNat.log2 - b) (x * pow E)) : Keeps x r := by
+theorem keeps_of {x r : Rat} {b E : Nat} (h : r * pow E = onto ((size (x * pow E)).floor.toNat.log2 - b) (x * pow E)) : KeepsEnds x r := by
   have P := pow_pos E
   constructor
   · intro h0

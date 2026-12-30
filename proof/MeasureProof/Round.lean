@@ -22,7 +22,7 @@ def Rounds (x r : Rat) : Prop := ∀ k ≤ 52, ab x ≤ (2 ^ k : Nat) / 1048576 
 def Rounds2 (x r : Rat) : Prop := ab (r - x) ≤ (ab x + 1) / 9007199254740992
 
 /-- rounding never crosses 0 or 1, which are both a float and a double -/
-def Keeps (x r : Rat) : Prop := (0 ≤ x → 0 ≤ r) ∧ (x ≤ 1 → r ≤ 1)
+def KeepsEnds (x r : Rat) : Prop := (0 ≤ x → 0 ≤ r) ∧ (x ≤ 1 → r ≤ 1)
 
 /-- the operations. What they give is in `m`: one number or a set of them. `frac` and `frac2` are `sub` and `sub2` as well, for `a - b` where `b` is the
 whole number before `a`: with doubles the result stays from 0 to 1, and with floats, for `a` from 0 on, it is exact -/
@@ -56,13 +56,13 @@ def all : Arith Can where
   add a b := Sum a b
   sub a b := Rounds (a - b)
   mul a b := fun r => r = a * b ∨ Rounds (a * b) r
-  float a := fun r => Rounds a r ∧ Keeps a r
+  float a := fun r => Rounds a r ∧ KeepsEnds a r
   add2 a b := fun r => Rounds2 (a + b) r ∧ (a = 0 → r = b)
   sub2 a b := Rounds2 (a - b)
   mul2 a b := fun r => Rounds2 (a * b) r ∧ (a = 0 → r = 0)
   twice k a := fun r => r = (2 ^ k : Nat) * a
   frac a b := fun r => r = a - b
-  frac2 a b := fun r => Rounds2 (a - b) r ∧ Keeps (a - b) r
+  frac2 a b := fun r => Rounds2 (a - b) r ∧ KeepsEnds (a - b) r
 
 /-- a number rounded to a double, with ties to the even one. (Not for numbers under 2^-1022) -/
 def toDouble (x : Rat) : Rat := let y := x * pow 1100; let e := (size y).floor.toNat.log2 - 52; nearest (y / pow e) * pow e / pow 1100

@@ -27,7 +27,7 @@ def offIndex (h : Nat) (s : Rat) : Nat :=
 /-- what an octave adds to `ex` or `ez` for block `b` -/
 def offTerm (amp f h : Rat) (row : List Nat) (origin start : Rat) (i : Nat) : m Rat := do
   let x ← nodeAt A start h f origin i
-  let d ← part A x
+  let d ← fromCell A x
   let k ← A.twice 6 d
   let c ← A.float (1055 / 100000000)
   A.mul (← A.mul amp c) (row.getD (foldBin k.floor.toNat) 0 : Nat)
@@ -153,13 +153,13 @@ theorem table_round {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 
   clear r1 r2 r3 big pE p1 us m2 e2 ak ac c1 e1 q2 h1 h2 h3
   grind
 
-theorem off_term {o : Nat → Pitch} {h i b : Nat} {t : Int} {origin v : Rat} (hf : OctaveFits o h i) (ht : Near t) (hb : b < 8) (ho : 0 ≤ origin ∧ origin ≤ 256)
+theorem off_term {o : Nat → Pitch} {h i b : Nat} {t : Int} {origin v : Rat} (hf : OctaveFits o h i) (ht : Close t) (hb : b < 8) (ho : 0 ≤ origin ∧ origin ≤ 256)
     (hv : offTerm all (amp o i) (freq o i) h (Tables.off.getD (offIndex h (freq o i * h)) []) origin (nodeStart t h) (nodeOf h b 2) v) :
     ∃ e, Known o h i (mid0 (freq o i) origin t b) e ∧ ab (v - amp o i * (1055 / 1000 * e)) ≤ offOff o h i := by
   obtain ⟨x, h1, d, h2, k, h3, c, h4, p, h5, h6⟩ := hv
   have X := node_where hf.node hf.f0 hf.f1 ht hb (k := 2) (by omega) ho h1
   rw [show ((2 : Nat) : Rat) - 2 = 0 by decide +kernel, Rat.mul_zero, Rat.add_zero] at X
-  have D := part_off h2
+  have D := fromCell_off h2
   have h3 : k = ((2 ^ 6 : Nat) : Rat) * d := h3
   rw [show ((2 ^ 6 : Nat) : Rat) = 64 from rfl] at h3
   have tiny : splitOff (freq o i) reach + halfUnit ≤ 1 / 1048576 := by
@@ -325,7 +325,7 @@ theorem amp_near {a x y e : Rat} (ha : 0 ≤ a) (h : ab (x - y) ≤ e) : ab (a *
 section
 variable {w : World} {a h : Nat} {l : List Nat} {tx tz : Int} {bx bz : Nat}
 
-theorem nodes_near (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hx : Near tx) (hz : Near tz) (hbx : bx < 8) (hbz : bz < 8) {g : Nat → Nat → Rat} (hg : w.nodes5 all a h l tx tz bx bz g) :
+theorem nodes_near (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hx : Close tx) (hz : Close tz) (hbx : bx < 8) (hbz : bz < 8) {g : Nat → Nat → Rat} (hg : w.nodes5 all a h l tx tz bx bz g) :
     ∀ j < 5, ∀ k < 5, ab (g j k - w.node a h l tx tz bx bz j k) ≤ nodesOff (w.k.oct a) l ∧ ab (w.node a h l tx tz bx bz j k) ≤ partMost (w.k.oct a) l := by
   intro j hj k hk
   have hr := fiveNumbers_spec (fivefold_spec hg j hj) k hk
@@ -356,7 +356,7 @@ theorem nodes_near (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hx : Near tx) (h
     exact node_octave hf.dist (hw.oct a i) o.scale o.f0 o.f1 hx hz hbx hbz hk hj (near _ k hk) (near _ j hj) hv
   · exact Rat.le_trans (ab_lsum _ _) (lsum_le fun i hi => most i hi _ _)
 
-theorem nodes_flat (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hx : Near tx) (hz : Near tz) (hbx : bx < 8) (hbz : bz < 8) {g : Nat → Nat → Rat} (hg : w.nodes5 all a h l tx tz bx bz g) :
+theorem nodes_flat (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hx : Close tx) (hz : Close tz) (hbx : bx < 8) (hbz : bz < 8) {g : Nat → Nat → Rat} (hg : w.nodes5 all a h l tx tz bx bz g) :
     Nodes5 g (partMost (w.k.oct a) l + nodesOff (w.k.oct a) l) (partSlope (w.k.oct a) h l) (partBend (w.k.oct a) h l) := by
   have N := nodes_near hw hf hx hz hbx hbz hg
   have pos : ∀ i ∈ l, 0 ≤ amp (w.k.oct a) i := fun i hi => Rat.le_of_lt (hf.octave i hi).scale.pos
@@ -414,7 +414,7 @@ theorem nodes_flat (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hx : Near tx) (h
 def World.some (w : World) (a : Nat) (l : List Nat) (X Z : Rat) : Rat := lsum (fun i => amp (w.k.oct a) i * (w.oct a i).exact (freq (w.k.oct a) i) X Z) l
 
 /-- what `ex` and `ez` are the sum of -/
-theorem table_sum (hf : PartFits (w.k.oct a) h l) (hl : l.Nodup) {t : Int} {b : Nat} (ht : Near t) (hb : b < 8) {origin : Nat → Rat} (ho : ∀ i, 0 ≤ origin i ∧ origin i ≤ 256) {r : Rat}
+theorem table_sum (hf : PartFits (w.k.oct a) h l) (hl : l.Nodup) {t : Int} {b : Nat} (ht : Close t) (hb : b < 8) {origin : Nat → Rat} (ho : ∀ i, 0 ≤ origin i ∧ origin i ≤ 256) {r : Rat}
     (hr : w.offSum all a h l origin t b r) : ∃ e : Nat → Rat, (∀ i ∈ l, Known (w.k.oct a) h i (mid0 (freq (w.k.oct a) i) (origin i) t b) (e i)) ∧
       ab (r - lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * e i)) l) ≤ tableOff (w.k.oct a) h l ∧ ab r ≤ tableMost (w.k.oct a) h l := by
   have pos : ∀ i ∈ l, 0 ≤ amp (w.k.oct a) i := fun i hi => Rat.le_of_lt (hf.octave i hi).scale.pos
@@ -489,7 +489,7 @@ theorem octave_poly {o : Nat → Pitch} {p : Perlin} {i b b' : Nat} {ex ez : Rat
   grind
 
 /-- **A block's polynomial for a part of the octaves**, for a cell whose place in the block is `tu tv`, and `S` and `S'` its shift -/
-theorem block_poly_off (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hl : l.Nodup) (hx : Near tx) (hz : Near tz) (hbx : bx < 8) (hbz : bz < 8) {g c : Nat → Nat → Rat} {ex ez : Rat}
+theorem block_poly_off (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hl : l.Nodup) (hx : Close tx) (hz : Close tz) (hbx : bx < 8) (hbz : bz < 8) {g c : Nat → Nat → Rat} {ex ez : Rat}
     (hg : w.nodes5 all a h l tx tz bx bz g) (hc : fitCo all (4 / h) g c) (hex : w.offSum all a h l (fun i => (w.oct a i).a) tx bx ex) (hez : w.offSum all a h l (fun i => (w.oct a i).c) tz bz ez) :
     ∃ C, (∀ q < 5, ∀ k < 5, (partEst (w.k.oct a) h l q k).Of (c q k) (C q k)) ∧ ∀ (i j : Nat) (S S' tu tv e : Rat), ab tu ≤ 2 → ab tv ≤ 2 → ab (tu - (i - 7 / 2 + S) / 4) ≤ e → ab (tv - (j - 7 / 2 + S') / 4) ≤ e →
       ab (powers C tu tv - w.some a l (((64 * tx + (8 * bx + i : Nat) : Int) : Rat) + S) (((64 * tz + (8 * bz + j : Nat) : Int) : Rat) + S')) ≤ ex + ez + partOff (w.k.oct a) h l e := by

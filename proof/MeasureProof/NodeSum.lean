@@ -39,11 +39,11 @@ theorem node_place {h : Nat} (hh : h = 4 ∨ h = 8) (f origin : Rat) (t : Int) (
   · rw [show 8 / 4 = 2 from rfl, show ((4 : Nat) : Rat) = 4 from rfl]; push_cast; grind
   · rw [show 8 / 8 = 1 from rfl, show ((8 : Nat) : Rat) = 8 from rfl]; push_cast; grind
 
-theorem node_where {h : Nat} (hh : h = 4 ∨ h = 8) {f origin x : Rat} {t : Int} {b k : Nat} (hf : 0 ≤ f) (f1 : f ≤ 1) (ht : Near t) (hb : b < 8) (hk : k < 5) (ho : 0 ≤ origin ∧ origin ≤ 256)
+theorem node_where {h : Nat} (hh : h = 4 ∨ h = 8) {f origin x : Rat} {t : Int} {b k : Nat} (hf : 0 ≤ f) (f1 : f ≤ 1) (ht : Close t) (hb : b < 8) (hk : k < 5) (ho : 0 ≤ origin ∧ origin ≤ 256)
     (hx : nodeAt all (nodeStart t h) h f origin (nodeOf h b k) x) : ab (x - (mid0 f origin t b + f * h * ((k : Rat) - 2))) ≤ splitOff f reach := by
   rw [← node_place hh]
   have hs : ab (nodeStart t h) + 51 ≤ reach := by
-    unfold Near at ht
+    unfold Close at ht
     have h1 := ab_add (tile0 t) (7 / 2 - 2 * h)
     have h2 : ab (7 / 2 - 2 * (h : Rat)) ≤ 25 / 2 := by rcases hh with rfl | rfl <;> decide +kernel
     unfold nodeStart; rw [show tile0 t + 7 / 2 - 2 * (h : Rat) = tile0 t + (7 / 2 - 2 * h) by grind]; grind
@@ -122,7 +122,7 @@ theorem add_four {p1 p2 p3 p4 a b r W : Rat} (h1 : Rounds (p1 + p2) a) (h2 : Rou
 def nodeOff (f : Rat) : Rat := linesMost * u + (13 / 2 * (splitOff f reach + 2 * u2 + halfUnit) + 17 / 2 * (2 * u2)) + 3 * (u * (101 / 100 * (perlinMax + linesMost * u)) + 4 * speck)
 
 /-- **An octave at a node.** `X Z` is where the node should be, which can be a bit away from `node_place` -/
-theorem node_octave {amp f : Rat} {p : Perlin} {h : Nat} (hh : h = 4 ∨ h = 8) (hp : p.Ok) (hs : Scale amp) (hf : 0 ≤ f) (f1 : f ≤ 1) {tx tz : Int} (hx : Near tx) (hz : Near tz) {bx bz i j : Nat}
+theorem node_octave {amp f : Rat} {p : Perlin} {h : Nat} (hh : h = 4 ∨ h = 8) (hp : p.Ok) (hs : Scale amp) (hf : 0 ≤ f) (f1 : f ≤ 1) {tx tz : Int} (hx : Close tx) (hz : Close tz) {bx bz i j : Nat}
     (hbx : bx < 8) (hbz : bz < 8) (hi : i < 5) (hj : j < 5) {X Z r : Rat} (hX : ab (mid0 f p.a tx bx + f * h * ((i : Rat) - 2) - X) ≤ 2 * u2) (hZ : ab (mid0 f p.c tz bz + f * h * ((j : Rat) - 2) - Z) ≤ 2 * u2)
     (hr : nodeOctave all amp f h p (nodeStart tx h) (nodeStart tz h) (nodeOf h bx i) (nodeOf h bz j) r) : ab (r - amp * p.field.at X p.b Z) ≤ amp * nodeOff f := by
   obtain ⟨x, h1, z, h2, q, h3, a, h4, b, h5, h6⟩ := hr

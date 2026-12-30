@@ -28,7 +28,7 @@ def splitAt (start f origin : Rat) (i : Nat) : m Rat := do
 
 /-- the four products of a noise with factors, for the place `x z` on its lattice -/
 def products (amp y : Rat) (G : Field) (x z : Rat) : m (Rat × Rat × Rat × Rat) := do
-  fourProducts A (← nodes A amp y G x.floor z.floor) (← part A x) (← part A z)
+  fourProducts A (← nodes A amp y G x.floor z.floor) (← fromCell A x) (← fromCell A z)
 
 /-- one octave in `add_shift`, as the four products that are added to `r` and `t`. `run` is where the cell is along the lines, cell `i` of the tile that
 starts at `run0`, and `j` and `line0` are for the direction across them -/
@@ -116,7 +116,7 @@ theorem products_near {s y x z X Z D : Rat} (hs : Scale s) {G : Field} (hG : G.T
     ∃ T M E, FourOff s r T M E perlinMax linesMost ∧ ab (T.1 + T.2.1 + T.2.2.1 + T.2.2.2 - G.at X y Z) ≤ 13 / 2 * (D + halfUnit) + 17 / 2 * (2 * u2) := by
   obtain ⟨n, h3, dx, h4, dz, h5, h6⟩ := h
   obtain ⟨d, d0, d1, hd, hn⟩ := nodes_off hs hG h3
-  have px := part_off h4; have pz := part_off h5
+  have px := fromCell_off h4; have pz := fromCell_off h5
   obtain ⟨M, E, hme⟩ := lines_off hs d0 d1 (corners_two hG x.floor y.floor z.floor) hn px.1 px.2.1 pz.1 pz.2.1 h6
   refine ⟨_, M, E, hme, ?_⟩
   have e := exact_sum (corners G x.floor y.floor z.floor) d dx dz
@@ -298,15 +298,15 @@ def oursShift (k : Consts) : Est := ⟨amps k.shift (2 * k.ns), linesOff shiftMo
 def blockEst (k : Consts) : Est := ((Est.round ⟨7 / 8, 0⟩).plus ((oursShift k).times (1 / 4)).round).round
 
 /-- a tile that is near enough to the middle of the world -/
-def Near (t : Int) : Prop := ab (tile0 t) + 64 ≤ reach
+def Close (t : Int) : Prop := ab (tile0 t) + 64 ≤ reach
 
-theorem Near.cell {t : Int} (h : Near t) {i : Nat} (hi : i < 64) : ab ((64 * t + i : Int) : Rat) ≤ reach := by
+theorem Close.cell {t : Int} (h : Close t) {i : Nat} (hi : i < 64) : ab ((64 * t + i : Int) : Rat) ≤ reach := by
   have i0 : (0 : Rat) ≤ i := by exact_mod_cast Nat.zero_le i
   have i1 : (i : Rat) ≤ 63 := by exact_mod_cast (by omega : i ≤ 63)
-  unfold Near tile0 at h
+  unfold Close tile0 at h
   have := ab_add (64 * t) i; rw [ab_of_nonneg i0] at this; push_cast; grind
 
-theorem shift_ours {w : World} (hw : w.Ok) (hf : LinesFit w.k.shift w.k.ns shiftMost reach) {tx tz : Int} (hx : Near tx) (hz : Near tz) {i j : Nat} (hi : i < 64) (hj : j < 64) :
+theorem shift_ours {w : World} (hw : w.Ok) (hf : LinesFit w.k.shift w.k.ns shiftMost reach) {tx tz : Int} (hx : Close tx) (hz : Close tz) {i j : Nat} (hi : i < 64) (hj : j < 64) :
     (∀ {s}, w.su tx tz i j s → (oursShift w.k).Of s (w.shiftX (64 * tx + i : Int) (64 * tz + j : Int))) ∧
     (∀ {s}, w.sv tx tz i j s → (oursShift w.k).Of s (w.shiftZ (64 * tx + i : Int) (64 * tz + j : Int))) := by
   have rb : reach ≤ 1000000000 := by decide +kernel
