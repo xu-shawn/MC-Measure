@@ -498,6 +498,11 @@ static int compare(const Kernel *k, Scratch *s, const World *w, const Target *t,
     return d;
 }
 
+/* places where the biomes were wrong once, because a range didn't have the value from cubiomes in it. They are very rare */
+static const struct { uint64_t seed; int lb, x, y, z; } WRONG_ONCE[] = {
+    {2878379498141816865ULL, 0, 6529272, 64, 887352},       /* river: W is -500.887, and the range was -537 to -501.3 */
+};
+
 int main(int argc, char **argv)
 {
     static const int AXIS[] = {NP_TEMPERATURE, NP_HUMIDITY, NP_CONTINENTALNESS, NP_EROSION, NP_WEIRDNESS};
@@ -515,8 +520,17 @@ int main(int argc, char **argv)
     const int nk = kernels[0] == kernels[1] ? 1 : 2;
     static World w;
     static Target t, map;
-    long long cells = 0, bad = 0, pixels = 0, badpix = 0, hit = 0, tiles = 0, caves = 0, cavecells = 0, badcave = 0;
+    long long again = 0, cells = 0, bad = 0, pixels = 0, badpix = 0, hit = 0, tiles = 0, caves = 0, cavecells = 0, badcave = 0;
     static int seen[256];
+    for (int n = 0; n < (int)(sizeof WRONG_ONCE / sizeof *WRONG_ONCE); n++)
+    {
+        const int x = WRONG_ONCE[n].x, y = WRONG_ONCE[n].y, z = WRONG_ONCE[n].z;
+        uint64_t c0[TILE], p0[TILE];
+        world_init(&w, WRONG_ONCE[n].seed, WRONG_ONCE[n].lb);
+        target_init(&t, &w, cell_biome(&w, x, y, z), y);
+        tile_patch_exact(&w, &t, x >> TBITS, z >> TBITS, c0, p0);
+        for (int q = 0; q < nk; q++) again += compare(kernels[q], scratch[q], &w, &t, x >> TBITS, z >> TBITS, c0, p0);
+    }
     for (int n = 0; n < worlds; n++)
     {
         uint64_t seed = rnd();
@@ -602,8 +616,9 @@ int main(int argc, char **argv)
     int kinds = 0;
     for (int i = 0; i < 256; i++) kinds += seen[i];
     printf("%lld tiles, %lld cells, %lld of them in the measured biome (%d biomes): %lld differences\n", tiles, cells, hit, kinds, bad);
+    printf("%d tiles that were wrong once: %lld differences\n", (int)(sizeof WRONG_ONCE / sizeof *WRONG_ONCE), again);
     printf("%lld tiles for a cave biome, %lld cells of it: %lld differences\n", caves, cavecells, badcave);
     printf("%lld map pixels: %lld differences\n", pixels, badpix);
     if (problems) printf("%d of the numbers or ranges above are WRONG\n", problems);
-    return problems || bad || badcave || badpix;
+    return problems || again || bad || badcave || badpix;
 }

@@ -704,7 +704,9 @@ static inline __attribute__((always_inline)) void fit_nodes(Scratch *s, int axis
             for (int l = 0; l < 5; l++)
                 for (int b = 0; b < NB; b++) s->co[to][bz][l * 5 + k][b] = cz[l][b] + (from == to ? 0 : s->co[from][bz][l * 5 + k][b]);
         }
-        for (int b = 0; b < NB; b++) s->err[to][bz * NB + b] = ex[b] + ez[bz] + t->fit[axis].slack[from != to];
+        /* the octaves from number from are in there too, with what those are off by */
+        const float *slack = t->fit[axis].slack, *with = s->err[from] + bz * NB;
+        for (int b = 0; b < NB; b++) s->err[to][bz * NB + b] = ex[b] + ez[bz] + (from == to ? slack[0] : with[b] + (slack[1] - slack[0]));
     }
 }
 
