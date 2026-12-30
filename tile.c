@@ -287,7 +287,7 @@ static void add_shift(const Shift *shift, const Lines *lines, int z0, int x0, vf
             vf *p = P[k][l - first][0], *r = P[k][l - first][1];
             const int g = o->at[0][l & 0xff], h = o->at[1][l & 0xff];
             for (int i = 0; i < VROW / 2; i++)
-            {   /* there is at most one lattice point for every two cells, so all of them are in one vector */
+            {   /* a lattice cell is at least 1.96 cells long, so all lattice points for them are in one vector */
                 const vi q = order[i], q1 = q + 1;
                 const int u = (g + at[i * VL]) & 0xff, v = (h + at[i * VL]) & 0xff;
                 const vf a = load_sum(o->t[0][0] + u, o->t[1][0] + v), b = load_sum(o->t[0][1] + u, o->t[1][1] + v), c = load_sum(o->t[0][2] + u, o->t[1][2] + v);
