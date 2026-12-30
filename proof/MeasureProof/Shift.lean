@@ -26,12 +26,16 @@ def splitAt (start f origin : Rat) (i : Nat) : m Rat := do
   let x0 ← A.add2 (← A.mul2 start f) origin
   A.add2 x0 (← A.mul2 i f)
 
+/-- the four products of a noise with factors, for the place `x z` on its lattice -/
+def products (amp y : Rat) (G : Field) (x z : Rat) : m (Rat × Rat × Rat × Rat) := do
+  fourProducts A (← nodes A amp y G x.floor z.floor) (← part A x) (← part A z)
+
 /-- one octave in `add_shift`, as the four products that are added to `r` and `t`. `run` is where the cell is along the lines, cell `i` of the tile that
 starts at `run0`, and `j` and `line0` are for the direction across them -/
 def shiftProducts (amp f y : Rat) (G : Field) (orun oline run0 line0 : Rat) (i j : Nat) : m (Rat × Rat × Rat × Rat) := do
   let x ← splitAt A run0 f orun i
   let z ← splitAt A line0 f oline j
-  fourProducts A (← nodes A amp y G x.floor z.floor) (← part A x) (← part A z)
+  products A amp y G x z
 
 /-- `add_shift` for a cell: `r` gets the first and the third product of every octave, and `t` the others -/
 def addShift (o : Nat → Pitch) (n : Nat) (y orun oline : Nat → Rat) (G : Nat → Field) (run0 line0 : Rat) (i j : Nat) : m Rat := do
@@ -108,21 +112,25 @@ theorem split_off {start f origin x b : Rat} {i : Nat} (hf : 0 ≤ f) (f1 : f �
   grind
 
 /-- the four products of an octave, `D` is how far the place on the lattice can be off -/
-theorem products_off {s f y b orun oline run0 line0 : Rat} (hs : Scale s) {G : Field} (hG : G.Two) (hf : 0 ≤ f) (f1 : f ≤ 1) (hb : b ≤ 1000000000) {i j : Nat} (hi : i < 64) (hj : j < 64)
-    (hr : ab run0 + 64 ≤ b) (hl : ab line0 + 64 ≤ b) (hor : 0 ≤ orun ∧ orun ≤ 256) (hol : 0 ≤ oline ∧ oline ≤ 256) {r : Rat × Rat × Rat × Rat}
-    (h : shiftProducts all s f y G orun oline run0 line0 i j r) :
-    ∃ T M E, FourOff s r T M E perlinMax linesMost ∧
-      ab (T.1 + T.2.1 + T.2.2.1 + T.2.2.2 - G.at (f * (run0 + i) + orun) y (f * (line0 + j) + oline)) ≤ 13 / 2 * (splitOff f b + halfUnit) + 17 / 2 * (2 * u2) := by
-  obtain ⟨x, h1, z, h2, n, h3, dx, h4, dz, h5, h6⟩ := h
+theorem products_near {s y x z X Z D : Rat} (hs : Scale s) {G : Field} (hG : G.Two) (hx : ab (x - X) ≤ D) (hz : ab (z - Z) ≤ D) {r : Rat × Rat × Rat × Rat} (h : products all s y G x z r) :
+    ∃ T M E, FourOff s r T M E perlinMax linesMost ∧ ab (T.1 + T.2.1 + T.2.2.1 + T.2.2.2 - G.at X y Z) ≤ 13 / 2 * (D + halfUnit) + 17 / 2 * (2 * u2) := by
+  obtain ⟨n, h3, dx, h4, dz, h5, h6⟩ := h
   obtain ⟨d, d0, d1, hd, hn⟩ := nodes_off hs hG h3
-  have sx := split_off hf f1 hi hr hb hor h1; have sz := split_off hf f1 hj hl hb hol h2
   have px := part_off h4; have pz := part_off h5
   obtain ⟨M, E, hme⟩ := lines_off hs d0 d1 (corners_two hG x.floor y.floor z.floor) hn px.1 px.2.1 pz.1 pz.2.1 h6
   refine ⟨_, M, E, hme, ?_⟩
   have e := exact_sum (corners G x.floor y.floor z.floor) d dx dz
   dsimp only at e
   rw [e]
-  exact place_off hG px.1 px.2.1 d0 d1 pz.1 pz.2.1 (by have := ab_via (x.floor + dx) x (f * (run0 + i) + orun); grind) (by have := ab_via (z.floor + dz) z (f * (line0 + j) + oline); grind) hd
+  exact place_off hG px.1 px.2.1 d0 d1 pz.1 pz.2.1 (by have := ab_via (x.floor + dx) x X; grind) (by have := ab_via (z.floor + dz) z Z; grind) hd
+
+theorem products_off {s f y b orun oline run0 line0 : Rat} (hs : Scale s) {G : Field} (hG : G.Two) (hf : 0 ≤ f) (f1 : f ≤ 1) (hb : b ≤ 1000000000) {i j : Nat} (hi : i < 64) (hj : j < 64)
+    (hr : ab run0 + 64 ≤ b) (hl : ab line0 + 64 ≤ b) (hor : 0 ≤ orun ∧ orun ≤ 256) (hol : 0 ≤ oline ∧ oline ≤ 256) {r : Rat × Rat × Rat × Rat}
+    (h : shiftProducts all s f y G orun oline run0 line0 i j r) :
+    ∃ T M E, FourOff s r T M E perlinMax linesMost ∧
+      ab (T.1 + T.2.1 + T.2.2.1 + T.2.2.2 - G.at (f * (run0 + i) + orun) y (f * (line0 + j) + oline)) ≤ 13 / 2 * (splitOff f b + halfUnit) + 17 / 2 * (2 * u2) := by
+  obtain ⟨x, h1, z, h2, h3⟩ := h
+  exact products_near hs hG (split_off hf f1 hi hr hb hor h1) (split_off hf f1 hj hl hb hol h2) h3
 
 /-! ## All octaves -/
 
