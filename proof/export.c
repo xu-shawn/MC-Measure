@@ -1,0 +1,61 @@
+/* export.c: prints the tables of the C sources as Lean definitions, see the Makefile here. It includes the sources like
+   check.c does, so these are the numbers that the compiler sees and that build_rules, plan_init and terrain_init make. */
+#include "../fast.c"
+#undef KERNEL
+#define KERNEL KERNEL_ANY
+#include "../tile.c"
+const Kernel KERNEL_AVX2;      /* not used here */
+
+static void tree(void)
+{
+    enum { N = sizeof(btree264_nodes) / sizeof(uint64_t), P = sizeof(btree264_param) / sizeof(btree264_param[0]) };
+    printf("/-- `btree264_order` -/\ndef order : Nat := %d\n", btree264_order);
+    printf("/-- `btree264_steps` -/\ndef steps : List Nat := [");
+    for (size_t i = 0; i < sizeof(btree264_steps) / sizeof(uint32_t); i++) printf("%s%u", i ? ", " : "", btree264_steps[i]);
+    printf("]\n/-- how many entries `btree264_nodes` has -/\ndef len : Nat := %d\n", N);
+    printf("/-- `btree264_param` -/\ndef param : List (Int × Int) := [");
+    for (int i = 0; i < P; i++) printf("%s(%d, %d)", i ? i % 6 ? ", " : ",\n  " : "\n  ", btree264_param[i][0], btree264_param[i][1]);
+    printf("]\n/-- `btree264_nodes`, in rows of 64 -/\ndef nodeRows : List (List Nat) := [");
+    for (int i = 0; i < N; i++)
+        printf("%s0x%016llX", i % 64 ? i % 64 % 5 ? ", " : ",\n   " : i ? "],\n  [" : "\n  [", (unsigned long long)btree264_nodes[i]);
+    printf("]]\n");
+}
+
+int main(void)
+{
+    pthread_once(&rules_once, init_rules);
+    printf("/- Made by export.c from the C sources, don't change it by hand. `make tables` makes it again. -/\n");
+    printf("set_option maxRecDepth 100000\n\nnamespace MeasureProof.Tables\n\n");
+    tree();
+    const Rules *r = &RULES;
+    printf("\n/-- `RULES.e`: the edges of the surface biomes' climate, for temperature, humidity, continentalness, erosion, weirdness -/\n");
+    printf("def edges : List (List Int) := [");
+    for (int a = 0; a < AXES; a++)
+    {
+        printf("%s[", a ? ", " : "");
+        for (int k = 0; k < r->ne[a]; k++) printf("%s%.0f", k ? ", " : "", r->e[a][k]);
+        printf("]");
+    }
+    printf("]\n/-- `RULES.lo` and `RULES.hi` -/\ndef ends : List (Int × Int) := [");
+    for (int a = 0; a < AXES; a++) printf("%s(%.0f, %.0f)", a ? ", " : "", r->lo[a], r->hi[a]);
+    printf("]\n/-- `RULES.cave`: the biome and the ranges of the five climate values and the depth -/\ndef caves : List (Nat × List (Int × Int)) := [");
+    for (int k = 0; k < r->ncave; k++)
+    {
+        printf("%s(%d, [", k ? ",\n  " : "\n  ", r->cave[k].biome);
+        for (int a = 0; a <= AXES; a++) printf("%s(%.0f, %.0f)", a ? ", " : "", r->cave[k].lo[a], r->cave[k].hi[a]);
+        printf("])");
+    }
+    printf("]\n/-- `RULES.lut`: the surface biome in every band of temperature, humidity, erosion and weirdness (the lists), and of\n");
+    printf("continentalness (a byte each, the first one is the lowest) -/\ndef lut : List (List (List (List Nat))) := [");
+    for (int t = 0; t <= r->ne[T]; t++)
+    for (int h = 0; h <= r->ne[H]; h++)
+    for (int e = 0; e <= r->ne[E]; e++)
+    for (int w = 0; w <= r->ne[W]; w++)
+    {
+        if (!w) printf("%s", !e ? !h ? !t ? "\n  [[[" : "]]],\n  [[[" : "]],\n   [[" : "],\n    [");
+        printf("%s0x", !w ? "" : w % 6 ? ", " : ",\n     ");
+        for (int c = r->ne[C]; c >= 0; c--) printf("%02X", r->lut[lut_index(r, t, h, e, w, c)]);
+    }
+    printf("]]]]\n\nend MeasureProof.Tables\n");
+    return 0;
+}
