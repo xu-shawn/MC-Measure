@@ -1,5 +1,7 @@
 import MeasureProof.Tile
 import MeasureProof.Plane
+import MeasureProof.Grid
+import MeasureProof.CellOff
 
 /-! # MC-Measure counts the right cells
 

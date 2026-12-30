@@ -2,7 +2,7 @@ import MeasureProof.Plane
 
 /-! # The error of a polynomial through 5 nodes, in one direction
 
-`fit_nodes` puts a polynomial through 5 nodes of a noise. `gap t s x` is how far this can be off along one direction, `e = D0 + D1` in the comment
+`fit_nodes` puts a polynomial through 5 nodes of a noise. `fault t s x` is how far this can be off along one direction, `e = D0 + D1` in the comment
 at `OFF` in tile.c: the errors for the weights of all lattice lines together. `t` is the place of the middle node in its lattice cell, `s` the
 distance between two nodes in lattice cells and `x` the place in nodes.
 
@@ -33,9 +33,9 @@ def through (g : Rat → Rat) (t s x : Rat) : Rat := sum 5 fun k => g (t + s * (
 def miss (g : Rat → Rat) (t s x : Rat) : Rat := g (t + s * x) - through g t s x
 
 /-- the lattice lines from -1 to 2 -/
-def gap (t s x : Rat) : Rat := sum 4 fun l => ab (miss (fun v => wt (v + 1 - l)) t s x) + ab (miss (fun v => xt (v + 1 - l)) t s x)
+def fault (t s x : Rat) : Rat := sum 4 fun l => ab (miss (fun v => wt (v + 1 - l)) t s x) + ab (miss (fun v => xt (v + 1 - l)) t s x)
 
-/-- the most that `gap` can be from being bent between two places -/
+/-- the most that `fault` can be from being bent between two places -/
 def bent (s x : Rat) : Rat := s * sum 5 fun k => ab (lag k x * (x - ((k : Rat) - 2)))
 
 /-! ## The third derivatives of the weights -/
@@ -201,9 +201,9 @@ theorem miss_slope {g g' : Rat → Rat} (hs : ∀ {a b : Rat}, a ≤ b → Slope
   refine (Slope.move hs (s * x) h).sub (Slope.sum 5 fun k _ => ?_) h
   exact ((Slope.move hs (s * ((k : Rat) - 2)) h).mul (Slope.const (lag k x)) h).congr (fun _ _ _ => rfl) fun u _ _ => by grind
 
-/-- **Between two places, `gap` is at most the larger one of both and this** -/
+/-- **Between two places, `fault` is at most the larger one of both and this** -/
 theorem gap_between {a b s x m : Rat} (h0 : -(1 / 4) ≤ a) (h1 : b ≤ 5 / 4) (s0 : 0 ≤ s) (s1 : s ≤ 3 / 8) (x0 : -2 ≤ x) (x1 : x ≤ 2)
-    (ha : gap a s x ≤ m) (hb : gap b s x ≤ m) {t : Rat} (ht : a ≤ t) (ht' : t ≤ b) : gap t s x ≤ m + 244 * bent s x * ((b - a) * (b - a)) / 8 := by
+    (ha : fault a s x ≤ m) (hb : fault b s x ≤ m) {t : Rat} (ht : a ≤ t) (ht' : t ≤ b) : fault t s x ≤ m + 244 * bent s x * ((b - a) * (b - a)) / 8 := by
   have hab : a ≤ b := Rat.le_trans ht ht'
   let e0 := fun l : Nat => sg (miss (fun v => wt (v + 1 - l)) t s x)
   let e1 := fun l : Nat => sg (miss (fun v => xt (v + 1 - l)) t s x)
@@ -214,8 +214,8 @@ theorem gap_between {a b s x m : Rat} (h0 : -(1 / 4) ≤ a) (h1 : b ≤ 5 / 4) (
       intro f f' hf l a b hab
       exact (Slope.move hf (1 - l) hab).congr (fun u _ _ => by rw [show u + (1 - (l : Rat)) = u + 1 - l by grind]) fun u _ _ => by rw [show u + (1 - (l : Rat)) = u + 1 - l by grind]
     exact Slope.sum 4 fun l _ => ((miss_slope (mv hg l) s x hab).smul (e0 l) hab).add ((miss_slope (mv hh l) s x hab).smul (e1 l) hab)
-  have top : G wt xt t = gap t s x := sum_congr fun l _ => by show sg _ * _ + sg _ * _ = _; rw [sg_mul, sg_mul]
-  have low : ∀ u, G wt xt u ≤ gap u s x := fun u => sum_le fun l _ => by
+  have top : G wt xt t = fault t s x := sum_congr fun l _ => by show sg _ * _ + sg _ * _ = _; rw [sg_mul, sg_mul]
+  have low : ∀ u, G wt xt u ≤ fault u s x := fun u => sum_le fun l _ => by
     have := sg_le (miss (fun v => wt (v + 1 - l)) t s x) (miss (fun v => wt (v + 1 - l)) u s x)
     have := sg_le (miss (fun v => xt (v + 1 - l)) t s x) (miss (fun v => xt (v + 1 - l)) u s x)
     show sg _ * _ + sg _ * _ ≤ _; grind

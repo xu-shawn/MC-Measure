@@ -27,7 +27,7 @@ theorem miss_poly {g : Rat → Rat} {t s x a0 a1 a2 a3 a4 a5 a6 : Rat}
 
 /-- when all nodes are between the lines 0 and 1 -/
 theorem gap_smooth {t s x : Rat} (s0 : 0 ≤ s) (h0 : 2 * s ≤ t) (h1 : t + 2 * s ≤ 1) (x0 : -2 ≤ x) (x1 : x ≤ 2) :
-    gap t s x = s * s * s * s * s * ab (omega x) * (12 + ab (6 * s * x + 36 * t - 15) + ab (6 * s * x + 36 * t - 15 - 6)) := by
+    fault t s x = s * s * s * s * s * ab (omega x) * (12 + ab (6 * s * x + 36 * t - 15) + ab (6 * s * x + 36 * t - 15 - 6)) := by
   have z : ((0 : Nat) : Rat) = 0 := rfl; have o : ((1 : Nat) : Rat) = 1 := rfl; have tw : ((2 : Nat) : Rat) = 2 := rfl; have th : ((3 : Nat) : Rat) = 3 := rfl
   have inside : ∀ y, -2 ≤ y → y ≤ 2 → 0 ≤ t + s * y ∧ t + s * y ≤ 1 := by
     intro y y0 y1
@@ -84,7 +84,7 @@ theorem gap_smooth {t s x : Rat} (s0 : 0 ≤ s) (h0 : 2 * s ≤ t) (h1 : t + 2 *
         unfold xt; rw [(near y y0 y1).2, show t + s * y + 1 - ((2 : Nat) : Rat) = t + s * y - 1 by rw [tw]; grind,
           show (t + s * y - 1) * fade (t + s * y) = (t + s * y) * fade (t + s * y) - fade (t + s * y) by grind, e2, ef]; grind) x0 x1]; grind
   have s5 : 0 ≤ s * s * s * s * s := Rat.mul_nonneg (Rat.mul_nonneg (mul_nonneg3 s0 s0 s0) s0) s0
-  unfold gap
+  unfold fault
   rw [sum4, w1, w2, x1', x2', none _ fun y y0 y1 => (far 0 (by omega) (by omega) y y0 y1).1, none _ fun y y0 y1 => (far 0 (by omega) (by omega) y y0 y1).2,
     none _ fun y y0 y1 => (far 3 (by omega) (by omega) y y0 y1).1, none _ fun y y0 y1 => (far 3 (by omega) (by omega) y y0 y1).2, ab_zero,
     show -(6 * (s * s * s * s * s)) * omega x = s * s * s * s * s * (-(6 * omega x)) by grind, show 6 * (s * s * s * s * s) * omega x = s * s * s * s * s * (6 * omega x) by grind,
@@ -106,7 +106,7 @@ theorem wt_neg (v : Rat) : wt (-v) = wt v := by
 
 theorem xt_neg (v : Rat) : xt (-v) = -xt v := by unfold xt; rw [wt_neg]; grind
 
-theorem gap_turn (t s x : Rat) : gap (1 - t) s (-x) = gap t s x := by
+theorem gap_turn (t s x : Rat) : fault (1 - t) s (-x) = fault t s x := by
   have c0 : ((0 : Nat) : Rat) = 0 := rfl; have c1 : ((1 : Nat) : Rat) = 1 := rfl; have c2 : ((2 : Nat) : Rat) = 2 := rfl
   have c3 : ((3 : Nat) : Rat) = 3 := rfl; have c4 : ((4 : Nat) : Rat) = 4 := rfl
   have l0 : lag 0 (-x) = lag 4 x := by unfold lag; grind
@@ -128,7 +128,7 @@ theorem gap_turn (t s x : Rat) : gap (1 - t) s (-x) = gap t s x := by
     grind
   have w : ∀ l l' : Nat, (l : Rat) + l' = 3 → miss (fun v => wt (v + 1 - l)) (1 - t) s (-x) = 1 * miss (fun v => wt (v + 1 - l')) t s x := key wt 1 (fun v => by rw [wt_neg]; grind)
   have z : ∀ l l' : Nat, (l : Rat) + l' = 3 → miss (fun v => xt (v + 1 - l)) (1 - t) s (-x) = -1 * miss (fun v => xt (v + 1 - l')) t s x := key xt (-1) (fun v => by rw [xt_neg]; grind)
-  unfold gap
+  unfold fault
   rw [sum4, sum4, w 0 3 (by rw [c0, c3]; grind), w 1 2 (by rw [c1, c2]; grind), w 2 1 (by rw [c2, c1]; grind), w 3 0 (by rw [c3, c0]; grind),
     z 0 3 (by rw [c0, c3]; grind), z 1 2 (by rw [c1, c2]; grind), z 2 1 (by rw [c2, c1]; grind), z 3 0 (by rw [c3, c0]; grind)]
   simp only [Rat.one_mul, show ∀ y : Rat, -1 * y = -y from fun y => by grind, ab_neg]; grind
@@ -174,7 +174,7 @@ def smoothOk (s : Rat) (R p : Nat) (a b : Rat) : Bool :=
   decide (2 * s ≤ a) && (decide (b + 2 * s ≤ 1) && (decide (most (36 * a - 6 * s * R) ≤ (p : Rat) / 100000) && decide (most (36 * b + 6 * s * R) ≤ (p : Rat) / 100000)))
 
 theorem smooth_spec {s a b : Rat} {R p : Nat} (s0 : 0 ≤ s) (hR : R = 1 ∨ R = 2) (h : smoothOk s R p a b = true) {t x : Rat} (h0 : a ≤ t) (h1 : t ≤ b)
-    (x0 : -(R : Rat) ≤ x) (x1 : x ≤ R) : gap t s x ≤ (p : Rat) / 100000 := by
+    (x0 : -(R : Rat) ≤ x) (x1 : x ≤ R) : fault t s x ≤ (p : Rat) / 100000 := by
   unfold smoothOk at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨ha, hb, hl, hh⟩ := h
@@ -219,7 +219,7 @@ theorem lines_spec {Q S H R p C : Nat} : ∀ {n : Nat}, linesOk Q S H R p C n = 
 
 theorem bin_spec {Q' S R p b n : Nat} (hQ : 0 < Q') (hS : 0 < S) (hR : R = 1 ∨ R = 2) (h : binOk (Q' * 1048576) S R p b n = true) {t x : Rat}
     (h0 : (b : Rat) / 64 - 1 / 1048576 ≤ t) (h1 : t ≤ ((b : Rat) + 1) / 64 + 1 / 1048576) (x0 : -(R : Rat) ≤ x) (x1 : x ≤ R) :
-    gap t ((S : Rat) / (Q' * 1048576 : Nat)) x ≤ (p : Rat) / 100000 := by
+    fault t ((S : Rat) / (Q' * 1048576 : Nat)) x ≤ (p : Rat) / 100000 := by
   obtain ⟨Q, hq⟩ : ∃ Q, Q = Q' * 1048576 := ⟨_, rfl⟩
   rw [← hq] at h ⊢
   have e0 : Q / 1048576 = Q' := by omega
@@ -273,7 +273,7 @@ theorem bin_spec {Q' S R p b n : Nat} (hQ : 0 < Q') (hS : 0 < S) (hR : R = 1 ∨
   have hCi : ∀ k ≤ n, 3 * Q ≤ 4 * (C + k * H) ∧ 4 * (C + k * H) ≤ 9 * Q := by
     intro k hk; have := Nat.mul_le_mul_right H hk; omega
   have q1 : (Q : Rat) * (Q : Rat)⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
-  have at' : ∀ k ≤ n, gap (((C + k * H : Nat) : Rat) / Q - 1) ((S : Rat) / Q) x + 244 * bent ((S : Rat) / Q) x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 ≤ (p : Rat) / 100000 := by
+  have at' : ∀ k ≤ n, fault (((C + k * H : Nat) : Rat) / Q - 1) ((S : Rat) / Q) x + 244 * bent ((S : Rat) / Q) x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 ≤ (p : Rat) / 100000 := by
     intro k hk
     have := hCi k hk
     exact line_spec Q0 hS (by omega) (by omega) hR' (lines_spec hl k hk) (by rw [Rat.div_def]; grind) (by rw [Rat.div_def]; grind) x0 x1
@@ -307,9 +307,9 @@ def foldBin (k : Nat) : Nat := if k < 32 then k else if k < 64 then 63 - k else 
 /-- **What a row of the table says**, for the middle node anywhere in a lattice cell, and a bit outside -/
 theorem row_spec {Q' S R : Nat} {p n : List Nat} (hQ : 0 < Q') (hS : 0 < S) (hR : R = 1 ∨ R = 2) (h : rowOk (Q' * 1048576) S R p n = true) {k : Nat} (hk : k ≤ 64) {t x : Rat}
     (h0 : (k : Rat) / 64 - 1 / 1048576 ≤ t) (h1 : t ≤ ((k : Rat) + 1) / 64 + 1 / 1048576) (h2 : t ≤ 1 + 1 / 1048576) (x0 : -(R : Rat) ≤ x) (x1 : x ≤ R) :
-    gap t ((S : Rat) / (Q' * 1048576 : Nat)) x ≤ ((p.getD (foldBin k) 0 : Nat) : Rat) / 100000 := by
+    fault t ((S : Rat) / (Q' * 1048576 : Nat)) x ≤ ((p.getD (foldBin k) 0 : Nat) : Rat) / 100000 := by
   have half : ∀ b : Nat, b < 32 → ∀ t x : Rat, (b : Rat) / 64 - 1 / 1048576 ≤ t → t ≤ ((b : Rat) + 1) / 64 + 1 / 1048576 → -(R : Rat) ≤ x → x ≤ R →
-      gap t ((S : Rat) / (Q' * 1048576 : Nat)) x ≤ ((p.getD b 0 : Nat) : Rat) / 100000 := by
+      fault t ((S : Rat) / (Q' * 1048576 : Nat)) x ≤ ((p.getD b 0 : Nat) : Rat) / 100000 := by
     intro b hb t x h0 h1 x0 x1
     have hb := List.all_eq_true.1 h b (List.mem_range.2 hb)
     cases hn : Nat.beq (n.getD b 0) 0 with

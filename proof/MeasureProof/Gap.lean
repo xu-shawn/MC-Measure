@@ -3,7 +3,7 @@ import MeasureProof.Poly1
 
 /-! # Finding the largest error of the polynomials
 
-`binOk` finds out whether `gap` is at most some number, for the middle node in a part of a lattice cell. It does that for some places of the
+`binOk` finds out whether `fault` is at most some number, for the middle node in a part of a lattice cell. It does that for some places of the
 middle node (`lineOk`), and `gap_between` says what can be in between. For one place of the middle node, the error is one polynomial between each
 two lattice lines.
 
@@ -146,18 +146,18 @@ theorem fadeD_at {Q r : Nat} {x t : Rat} (h : r + x = Q * t) : (fadeD Q r).at x 
   unfold fade; grind
 
 /-- `Q^5` times the weight and `Q^6` times the weight with the distance, for line `l` between the lines `j` and `j + 1`, from `r` after line `j` on -/
-noncomputable def side (Q r j l : Nat) : Dif1 × Dif1 :=
+noncomputable def edge (Q r j l : Nat) : Dif1 × Dif1 :=
   cond (Nat.beq l j) (Dif1.add ([Nat.mul (Nat.mul (Nat.mul Q Q) (Nat.mul Q Q)) Q], []) (fadeD Q r).neg,
       Dif1.mul ([r, 1], []) (Dif1.add ([Nat.mul (Nat.mul (Nat.mul Q Q) (Nat.mul Q Q)) Q], []) (fadeD Q r).neg))
     (cond (Nat.beq l (Nat.succ j)) (fadeD Q r, Dif1.mul ([r, 1], [Q]) (fadeD Q r)) (([], []), ([], [])))
 
 theorem side_at {Q r j l : Nat} {x v : Rat} (h : r + x = Q * (v - j)) (h0 : (j : Rat) ≤ v) (h1 : v ≤ j + 1) :
-    (side Q r j l).1.at x = (Q : Rat) * Q * Q * Q * Q * wt (v - l) ∧ (side Q r j l).2.at x = (Q : Rat) * Q * Q * Q * Q * Q * xt (v - l) := by
+    (edge Q r j l).1.at x = (Q : Rat) * Q * Q * Q * Q * wt (v - l) ∧ (edge Q r j l).2.at x = (Q : Rat) * Q * Q * Q * Q * Q * xt (v - l) := by
   have near := line_near h0 h1
   have fd := fadeD_at h
   have c1 : ((1 : Nat) : Rat) = 1 := rfl
   have e0 : Dif1.at ([], []) x = 0 := by show (0 : Rat) - 0 = 0; grind
-  unfold side
+  unfold edge
   cases hl : Nat.beq l j with
   | true =>
     have hl := Nat.eq_of_beq_eq_true hl
@@ -190,14 +190,14 @@ theorem side_at {Q r j l : Nat} {x v : Rat} (h : r + x = Q * (v - j)) (h0 : (j :
 
 /-- the errors for the weights of line `l`, from `V` on: `24 S^4 Q^6` times those. `A` is the first node -/
 noncomputable def missW (Q S A V j l : Nat) : Dif1 :=
-  Dif1.add ((side Q (Nat.sub V (Nat.mul j Q)) j l).1.smul (Nat.mul (Nat.mul 24 (Nat.mul (Nat.mul S S) (Nat.mul S S))) Q))
+  Dif1.add ((edge Q (Nat.sub V (Nat.mul j Q)) j l).1.smul (Nat.mul (Nat.mul 24 (Nat.mul (Nat.mul S S) (Nat.mul S S))) Q))
     (Dif1.neg (Dif1.shift (Nat.sub V A) (Dif1.smul Q (comb S (nodeW Q l A) (nodeW Q l (Nat.add A S)) (nodeW Q l (Nat.add A (Nat.mul 2 S)))
       (nodeW Q l (Nat.add A (Nat.mul 3 S))) (nodeW Q l (Nat.add A (Nat.mul 4 S)))))))
 /-- before or after the line -/
 noncomputable def afterN (Q l V : Nat) : Nat := Nat.mul (Nat.sub V (Nat.mul l Q)) (nodeW Q l V)
 noncomputable def beforeN (Q l V : Nat) : Nat := Nat.mul (Nat.sub (Nat.mul l Q) V) (nodeW Q l V)
 noncomputable def missX (Q S A V j l : Nat) : Dif1 :=
-  Dif1.add ((side Q (Nat.sub V (Nat.mul j Q)) j l).2.smul (Nat.mul 24 (Nat.mul (Nat.mul S S) (Nat.mul S S))))
+  Dif1.add ((edge Q (Nat.sub V (Nat.mul j Q)) j l).2.smul (Nat.mul 24 (Nat.mul (Nat.mul S S) (Nat.mul S S))))
     (Dif1.neg (Dif1.shift (Nat.sub V A) (Dif1.add
       (comb S (afterN Q l A) (afterN Q l (Nat.add A S)) (afterN Q l (Nat.add A (Nat.mul 2 S))) (afterN Q l (Nat.add A (Nat.mul 3 S))) (afterN Q l (Nat.add A (Nat.mul 4 S))))
       (Dif1.neg (comb S (beforeN Q l A) (beforeN Q l (Nat.add A S)) (beforeN Q l (Nat.add A (Nat.mul 2 S))) (beforeN Q l (Nat.add A (Nat.mul 3 S)))
@@ -291,7 +291,7 @@ theorem missX_at (l : Nat) : (missX Q S A V j l).at y = 24 * ((S : Rat) * S * S 
 
 /-- the list has all that `gap_between` adds up -/
 theorem errors_total : total1 (errors Q S H A V j) y = 24 * ((S : Rat) * S * S * S) * ((Q : Rat) * Q * Q * Q * Q * Q) *
-    (gap t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8) := by
+    (fault t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8) := by
   have w := missW_at hQ hs hA hV hj hy h0 h1
   have x' := missX_at hQ hs hA hV hj hy h0 h1
   have q0 : (Q : Rat) ≠ 0 := by have : (0 : Rat) < Q := by exact_mod_cast hQ
@@ -310,7 +310,7 @@ theorem errors_total : total1 (errors Q S H A V j) y = 24 * ((S : Rat) * S * S *
     Rat.mul_nonneg (Rat.mul_nonneg (by decide) (Rat.mul_nonneg (mul_nonneg3 q0' q0' q0') (Rat.mul_nonneg h0' h0'))) (Rat.mul_nonneg (Rat.mul_nonneg (mul_nonneg3 s0 s0 s0) s0) s0)
   rw [r, ab_mul_nonneg c0, ab_mul_nonneg c0, ab_mul_nonneg c0, ab_mul_nonneg c0, ab_mul_nonneg c0, ab_mul_nonneg c0, ab_mul_nonneg c0, ab_mul_nonneg c0,
     ab_mul_nonneg r0, bent_eq]
-  unfold gap; rw [sum4]
+  unfold fault; rw [sum4]
   have e : (H : Rat) = Q * (H / Q) := by rw [Rat.div_def, Rat.mul_comm (H : Rat), ← Rat.mul_assoc, Rat.mul_inv_cancel _ q0, Rat.one_mul]
   have e' : 488 * ((Q : Rat) * Q * Q * (H * H)) * ((S : Rat) * S * S * S * S) =
       24 * ((S : Rat) * S * S * S) * ((Q : Rat) * Q * Q * Q * Q * Q) * (61 / 3 * (s * ((H / Q) * (H / Q)))) := by
@@ -331,7 +331,7 @@ noncomputable def cellOk (Q S H C R m j : Nat) : Bool :=
   let hi := Nat.min (Nat.add C (Nat.mul R S)) (Nat.mul (Nat.succ j) Q)
   cond (Nat.ble lo hi) (under1 m 16 (Nat.sub hi lo) ([], []) (errors Q S H (Nat.sub C (Nat.mul 2 S)) lo j)) true
 
-/-- is `gap` at most `p / 100000` at `C`, with what can be between two places that are `H` apart? -/
+/-- is `fault` at most `p / 100000` at `C`, with what can be between two places that are `H` apart? -/
 noncomputable def lineOk (Q S H R p C : Nat) : Bool :=
   let m := Nat.div (Nat.mul (Nat.mul p (Nat.mul 24 (Nat.mul (Nat.mul S S) (Nat.mul S S)))) (Nat.mul (Nat.mul (Nat.mul Q Q) Q) (Nat.mul (Nat.mul Q Q) Q))) 100000
   and (cellOk Q S H C R m 0) (and (cellOk Q S H C R m 1) (cellOk Q S H C R m 2))
@@ -341,7 +341,7 @@ noncomputable def linesOk (Q S H R p C n : Nat) : Bool := Nat.rec (lineOk Q S H 
 
 theorem line_spec {Q S H R p C : Nat} (hQ : 0 < Q) (hS : 0 < S) (h1 : 2 * S ≤ C) (h2 : C + 2 * S ≤ 3 * Q) (hR : R ≤ 2) (hu : lineOk Q S H R p C = true)
     {t s x : Rat} (ht : (C : Rat) = Q * (t + 1)) (hs : (S : Rat) = Q * s) (x0 : -(R : Rat) ≤ x) (x1 : x ≤ R) :
-    gap t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 ≤ (p : Rat) / 100000 := by
+    fault t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 ≤ (p : Rat) / 100000 := by
   have q0 : (0 : Rat) < Q := by exact_mod_cast hQ
   have s0 : (0 : Rat) < S := by exact_mod_cast hS
   have R2 : (R : Rat) ≤ 2 := by exact_mod_cast hR
@@ -373,7 +373,7 @@ theorem line_spec {Q S H R p C : Nat} (hQ : 0 < Q) (hS : 0 < S) (h1 : 2 * S ≤ 
     rw [← e1]; exact d
   -- its lattice cell
   have cell : ∀ j : Nat, cellOk Q S H C R m j = true → (j : Rat) * Q ≤ V → V ≤ (j + 1) * Q →
-      gap t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 ≤ (p : Rat) / 100000 := by
+      fault t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 ≤ (p : Rat) / 100000 := by
     intro j hj j0 j1
     unfold cellOk at hj
     dsimp only at hj
@@ -398,7 +398,7 @@ theorem line_spec {Q S H R p C : Nat} (hQ : 0 < Q) (hS : 0 < S) (h1 : 2 * S ≤ 
       (div (by rw [← hv]; grind)) (div (by rw [← hv]; grind))
     have z : Dif1.at ([], []) (V - (max (C - R * S) (j * Q) : Nat)) = 0 := by show (0 : Rat) - 0 = 0; grind
     rw [z, Rat.zero_add, e] at r
-    generalize gap t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 = g at *
+    generalize fault t s x + 244 * bent s x * (((H : Rat) / Q) * ((H : Rat) / Q)) / 8 = g at *
     -- and without the factor
     have c0' : 0 < 24 * ((S : Rat) * S * S * S) * ((Q : Rat) * Q * Q * Q * Q * Q) :=
       Rat.mul_pos (Rat.mul_pos (by decide) (Rat.mul_pos (Rat.mul_pos (Rat.mul_pos s0 s0) s0) s0)) (Rat.mul_pos (Rat.mul_pos (Rat.mul_pos (Rat.mul_pos (Rat.mul_pos q0 q0) q0) q0) q0) q0)

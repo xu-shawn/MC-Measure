@@ -48,7 +48,7 @@ def gridStep (m : Nat) (second : Bool) : Rat := (if second then 337 / 331 else 1
 lattice cell, up to 8 cells from it. The C code finds the bin `k` with a rounded number, so `t` can be a bit outside of it -/
 theorem grid_off {R m k : Nat} {second : Bool} (hR : (R = 2 ∧ 2 ≤ m ∧ m ≤ 9) ∨ (R = 1 ∧ 4 ≤ m ∧ m ≤ 9)) (hk : k ≤ 64) {t x : Rat}
     (h0 : (k : Rat) / 64 - 1 / 1048576 ≤ t) (h1 : t ≤ ((k : Rat) + 1) / 64 + 1 / 1048576) (h2 : t ≤ 1 + 1 / 1048576) (x0 : -(R : Rat) ≤ x) (x1 : x ≤ R) :
-    gap t (gridStep m second) x ≤ (((offRow R m).getD (foldBin k) 0 : Nat) : Rat) / 100000 := by
+    fault t (gridStep m second) x ≤ (((offRow R m).getD (foldBin k) 0 : Nat) : Rat) / 100000 := by
   have hQ : 0 < gridQ second := by unfold gridQ; split <;> decide
   have hS : 0 < gridS m second := by unfold gridS; exact Nat.mul_pos (by split <;> decide) (Nat.pow_pos (by decide))
   have e : gridStep m second = (gridS m second : Rat) / (gridQ second * 1048576 : Nat) := by
