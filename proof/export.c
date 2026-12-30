@@ -71,11 +71,77 @@ static void worlds(void)
     printf("]]\n");
 }
 
-int main(void)
+/* the same for one that can be negative */
+static void any_number(double x)
+{
+    int k = 0;
+    while (x != floor(x)) { x *= 2; k++; }
+    printf("(%.0f, %d)", x + 0.0, k);
+}
+
+/* the terrain in cubiomes and what terrain_init makes from it */
+static void terrain(void)
+{
+    BiomeNoise *bn = malloc(sizeof *bn);
+    initBiomeNoise(bn, VERSION);
+    const SplineStack *ss = &bn->ss;
+    if (bn->sp != ss->stack) exit(1);
+    printf("/-- `bn->ss.stack`: what every spline goes over (`typ`), and its points: `loc`, `der`, and what is there. That is a constant, `(0, v)`, or a spline, `(1, i)` for\n");
+    printf("number `i`. `(n, k)` is n / 2^k -/\n");
+    printf("def splines : List (Nat × List ((Int × Nat) × (Int × Nat) × Nat × (Int × Nat))) := [");
+    for (int i = 0; i < ss->len; i++)
+    {
+        const Spline *sp = &ss->stack[i];
+        printf("%s(%d, [", i ? ",\n  " : "\n  ", sp->typ);
+        for (int k = 0; k < sp->len; k++)
+        {
+            const Spline *v = sp->val[k];
+            printf("%s(", k ? ", " : ""); any_number(sp->loc[k]); printf(", "); any_number(sp->der[k]);
+            if (v->len == 1) { printf(", 0, "); any_number(((const FixSpline *)v)->val); }
+            else printf(", 1, (%d, 0)", (int)(v - ss->stack));
+            printf(")");
+        }
+        printf("])");
+    }
+    const Terrain *t = &RULES.land;
+    printf("]\n/-- `RULES.land.at`, without the places that aren't used -/\ndef places : List (Int × Nat) := [");
+    for (int i = 0; i < RIDGES; i++) { if (i) printf(", "); any_number(t->at[i]); }
+    printf("]\n/-- `RULES.land.c` and `RULES.land.e`: `at` and `of` -/\ndef knots : List (List ((Int × Nat) × Nat)) := [");
+    for (int i = -1; i < t->c.n; i++)
+    {
+        const Knots *k = i < 0 ? &t->c : &t->e[i];
+        printf("%s[", i < 0 ? "\n  " : ",\n  ");
+        for (int j = 0; j < k->n; j++) { printf("%s(", j ? ", " : ""); any_number(k->at[j]); printf(", %d)", k->of[j]); }
+        printf("]");
+        for (int j = k->n; k->n && j < PLACES; j++) if (k->at[j] != FAR) exit(1);
+    }
+    for (int j = RIDGES; j < PLACES; j++) if (t->at[j] != FAR) exit(1);
+    printf("]\n/-- `RULES.land.curve`: `deg`, `c` and `turn` -/\n");
+    printf("def curves : List (Nat × List (List (Int × Nat)) × List ((Int × Nat) × (Int × Nat))) := [");
+    for (int k = 0; k < t->ncurve; k++)
+    {
+        const Curve *v = &t->curve[k];
+        printf("%s(%d, [", k ? ",\n  " : "\n  ", v->deg);
+        for (int i = 0; i <= RIDGES; i++)
+        {
+            printf("%s[", i ? ",\n    " : "");
+            for (int m = 0; m < 7; m++) { if (m) printf(", "); any_number(v->c[i][m]); }
+            printf("]");
+        }
+        printf("],\n   [");
+        for (int i = 0; i < v->turns; i++) { printf("%s(", i ? ", " : ""); any_number(v->turn[i][0]); printf(", "); any_number(v->turn[i][1]); printf(")"); }
+        printf("])");
+    }
+    printf("]\n/-- `RULES.land.hi` -/\ndef highest : Int × Nat := "); any_number(t->hi); printf("\n");
+    free(bn);
+}
+
+int main(int argc, char **argv)
 {
     pthread_once(&rules_once, init_rules);
     printf("/- Made by export.c from the C sources, don't change it by hand. `make tables` makes it again. -/\n");
     printf("set_option maxRecDepth 100000\n\nnamespace MeasureProof.Tables\n\n");
+    if (argc > 1) { terrain(); printf("\nend MeasureProof.Tables\n"); return 0; }
     tree();
     const Rules *r = &RULES;
     printf("\n/-- `RULES.e`: the edges of the surface biomes' climate, for temperature, humidity, continentalness, erosion, weirdness -/\n");

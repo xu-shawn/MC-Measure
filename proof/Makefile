@@ -13,9 +13,11 @@ export: export.c $(wildcard ../*.c ../*.h ../lib/*.h ../lib/*.c ../lib/tables/*.
 
 tables: export
 	./export > MeasureProof/Tables.lean
+	./export terrain > MeasureProof/Land.lean
 
 same: export
 	./export | cmp - MeasureProof/Tables.lean
+	./export terrain | cmp - MeasureProof/Land.lean
 
 # tile.c with the calls that trace.c looks at
 traced.c: ../tile.c
