@@ -1235,14 +1235,16 @@ static inline vf outside_depth(vf x, int k)
    For every other one this finds the range of how much further away that is, the sum over the climate values of the
    difference of the squares of the two distances. The differences depend on one value each and none of them has more
    than one place where it turns around, see Pair, so the ends of the range and that place have their extremes.
-   The distances are whole numbers under 2^24, so only the products and the sums are rounded. There are at most 9 of them
-   after each other, which makes less than 9 * 2^-24 of the sum of all |numbers|, and 1e-6 is 16 * 2^-24. (A value that
-   doesn't matter for any of these biomes is given as -FAR..FAR. It is in none of their lists.)
+   No climate value and no depth is ever further from 0 than FURTHEST, but the ranges can be (where a polynomial doesn't
+   reach they go to FAR), so they are cut off there. Then the distances and what two of them add up to are whole numbers
+   under 2^24, and only the products and the sums are rounded. There are at most 9 of them after each other, which makes
+   less than 9 * 2^-24 of the sum of all |numbers|, and 1e-6 is 16 * 2^-24.
    When two are equally near cubiomes has to decide, so that is neither */
+#define FURTHEST 1e6f
 static vi contest(const Span *x, int who, unsigned against, vi *lose, vi *more)
 {
     Span y[AXES + 1];
-    for (int a = 0; a <= AXES; a++) y[a] = (Span){whole(x[a].lo), whole(x[a].hi)};
+    for (int a = 0; a <= AXES; a++) y[a] = (Span){whole(vmax(x[a].lo, SPLAT(-FURTHEST))), whole(vmin(x[a].hi, SPLAT(FURTHEST)))};
     const vf dl = outside_depth(y[D].lo, who + 1), dh = outside_depth(y[D].hi, who + 1);
     vi lost = {0}, left = {0};
     for (against &= ~(1u << (who + 1)); against; against &= against - 1)
