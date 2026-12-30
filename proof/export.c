@@ -21,6 +21,56 @@ static void tree(void)
     printf("]]\n");
 }
 
+/* a number that isn't negative, as a fraction: (n, k) is n / 2^k */
+static void number(double x)
+{
+    int k = 0;
+    while (x != floor(x)) { x *= 2; k++; }
+    printf("(%.0f, %d)", x, k);
+}
+
+/* what world_init makes that is the same for all seeds, for cells next to each other */
+static void worlds(void)
+{
+    printf("\n/-- The noises, for normal worlds and for large biomes. For every climate value and then for the shift: the octaves, `near`, and `h`, `coarse`,\n");
+    printf("`end`, `slack` of `fit[0]`, and `rest`. An octave is `lacunarity`, `bn->amp`, `f` in both halves, and its amplitude in `octave_init` or\n");
+    printf("`shift_init`. `(n, k)` is n / 2^k -/\n");
+    printf("def worlds : List (List (List (List (Nat × Nat)) × (Nat × Nat) × (Nat × Nat × Nat) × ((Nat × Nat) × (Nat × Nat)) × List (Nat × Nat))) := [");
+    for (int lb = 0; lb < 2; lb++)
+    {
+        World *w = malloc(sizeof *w);
+        world_init(w, 1, lb);
+        for (int a = 0; a <= AXES; a++)
+        {
+            const DoublePerlinNoise *n = &w->bn.climate[a < AXES ? NP[a] : NP_SHIFT];
+            printf("%s([", a ? ",\n  " : lb ? "],\n  [" : "\n  [");
+            for (int i = 0; i < n->octA.octcnt; i++)
+            {
+                const PerlinNoise *p = &n->octA.octaves[i];
+                printf("%s", i ? ",\n    [" : "[");
+                number(p->lacunarity); printf(", ");
+                number(w->bn.amp[a < AXES ? NP[a] : NP_SHIFT][i]); printf(", ");
+                number(a < AXES ? w->oct[a][2 * i].f : w->shx[2 * i].f); printf(", ");
+                number(a < AXES ? w->oct[a][2 * i + 1].f : w->shx[2 * i + 1].f); printf(", ");
+                number(p->amplitude * n->amplitude * (a < AXES ? 10000 : 4)); printf("]");
+                /* both halves have the same amplitudes, and the shift in z has the same numbers as the one in x */
+                const PerlinNoise *q = &n->octB.octaves[i];
+                if (q->amplitude != p->amplitude || q->lacunarity != p->lacunarity) exit(1);
+                if (a == AXES && (w->shz[2 * i].f != w->shx[2 * i].f || w->shz[2 * i + 1].f != w->shx[2 * i + 1].f)) exit(1);
+                if (a < AXES && (w->oct[a][2 * i].amp != (float)(p->amplitude * n->amplitude * 10000) || w->oct[a][2 * i + 1].amp != w->oct[a][2 * i].amp)) exit(1);
+            }
+            if (a == AXES) { printf("], (0, 0), (0, 0, 0), ((0, 0), (0, 0)), [])"); break; }
+            const Fit *f = &w->fit[0][a];
+            printf("],\n    "); number(w->near[a]); printf(", (%d, %d, %d), (", f->h, f->coarse, f->end);
+            number(f->slack[0]); printf(", "); number(f->slack[1]); printf("),\n    [");
+            for (int i = 0; i <= w->noct[a]; i++) { if (i) printf(", "); number(w->rest[a][i]); }
+            printf("])");
+        }
+        free(w);
+    }
+    printf("]]\n");
+}
+
 int main(void)
 {
     pthread_once(&rules_once, init_rules);
@@ -67,6 +117,8 @@ int main(void)
     printf("]\n/-- `OFF` in tile.c, in 1/100000 -/\ndef off : List (List Nat) := [");
     for (int i = 0; i < 8; i++)
         for (int k = 0; k < 32; k++) printf("%s%.0f", k ? k % 20 ? ", " : ",\n   " : i ? "],\n  [" : "\n  [", OFF[i][k]);
-    printf("]]\n\nend MeasureProof.Tables\n");
+    printf("]]\n");
+    worlds();
+    printf("\nend MeasureProof.Tables\n");
     return 0;
 }

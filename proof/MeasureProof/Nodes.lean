@@ -88,18 +88,18 @@ theorem fadeDouble_off {d t : Rat} (d0 : 0 ≤ d) (d1 : d ≤ 1) (h : fadeDouble
   obtain ⟨a0, h0, a, h1, b0, h2, b, h3, c0, h4, c, h5, h6⟩ := h
   have ad : ab d ≤ 1 := by rw [ab_of_nonneg d0]; exact d1
   have dd := ab_mul_le ad ad; have ddd := ab_mul_le dd ad
-  have k0 := near2_mul h0 (self_off d) (self_off d) ad ad (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  have k1 := near2_mul h1 k0 (self_off d) dd ad (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  have k2 := near2_mul h2 (self_off d) (self_off 6) ad (show ab 6 ≤ 6 by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have k0 := near2_mul h0.1 (self_off d) (self_off d) ad ad (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have k1 := near2_mul h1.1 k0 (self_off d) dd ad (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have k2 := near2_mul h2.1 (self_off d) (self_off 6) ad (show ab 6 ≤ 6 by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have q : ab (d * 6 - 15) ≤ 15 := by rw [ab_le]; constructor <;> grind
   have k3 := near2_add (X := d * 6 - 15) h3 (by rw [show b0 - 15 - (d * 6 - 15) = b0 - d * 6 by grind]; exact k2) q (by decide +kernel)
-  have k4 := near2_mul h4 (self_off d) k3 ad q (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have k4 := near2_mul h4.1 (self_off d) k3 ad q (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have q2 : ab (d * (d * 6 - 15) + 10) ≤ 10 := by
     have := Rat.mul_nonneg d0 (show 0 ≤ 15 - d * 6 by grind)
     have : d * (15 - d * 6) ≤ 10 := by have := Rat.mul_nonneg (show 0 ≤ 1 - d by grind) (show 0 ≤ 9 - 6 * d by grind); grind
     rw [ab_le]; constructor <;> grind
-  have k5 := near2_add (X := d * (d * 6 - 15) + 10) h5 (by rw [show c0 + 10 - (d * (d * 6 - 15) + 10) = c0 - d * (d * 6 - 15) by grind]; exact k4) q2 (by decide +kernel)
-  have k6 := near2_mul h6 k1 k5 ddd q2 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have k5 := near2_add (X := d * (d * 6 - 15) + 10) h5.1 (by rw [show c0 + 10 - (d * (d * 6 - 15) + 10) = c0 - d * (d * 6 - 15) by grind]; exact k4) q2 (by decide +kernel)
+  have k6 := near2_mul h6.1 k1 k5 ddd q2 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine Rat.le_trans k6 (Rat.mul_le_mul_of_nonneg_right (by decide +kernel) (Rat.le_of_lt u2_pos))
 
 /-- a number `w` with the amplitude, as an entry of the table -/
@@ -186,10 +186,10 @@ theorem low_off {s d : Rat} (hs : Scale s) (d0 : 0 ≤ d) (d1 : d ≤ 1) {g : Ve
   have w2 := near2_add (X := 1 - fade d) h2 (by rw [show 1 - t - (1 - fade d) = -(t - fade d) by grind, ab_neg]; exact w1) F (by decide +kernel)
   have w3 : ab (w - (1 - fade d)) ≤ 150 * u2 := by grind
   have ad : ab d ≤ 1 := by rw [ab_of_nonneg d0]; exact d1
-  have E := fun {q : Rat} (hq : ab q ≤ 1) => entry_off hs h3 w3 F hq
+  have E := fun {q : Rat} (hq : ab q ≤ 1) => entry_off hs h3.1 w3 F hq
   have big : 160 * u2 ≤ 500 * u2 := by decide +kernel
-  exact ⟨float_off hs h4 (Rat.le_trans (E G.1) big) (unit_le F G.1), float_off hs h5 (Rat.le_trans (E G.2.2) big) (unit_le F G.2.2),
-    float_off hs h7 (by rw [← Rat.mul_assoc]; exact height_off hs h6 (E G.2.1) (unit_le F G.2.1) (Rat.le_trans (self_off d) (by decide +kernel)) ad rfl)
+  exact ⟨float_off hs h4.1 (Rat.le_trans (E G.1) big) (unit_le F G.1), float_off hs h5.1 (Rat.le_trans (E G.2.2) big) (unit_le F G.2.2),
+    float_off hs h7.1 (by rw [← Rat.mul_assoc]; exact height_off hs h6.1 (E G.2.1) (unit_le F G.2.1) (Rat.le_trans (self_off d) (by decide +kernel)) ad rfl)
       (by rw [← Rat.mul_assoc]; exact unit_le (unit_le F G.2.1) ad)⟩
 
 theorem high_off {s d : Rat} (hs : Scale s) (d0 : 0 ≤ d) (d1 : d ≤ 1) {g : Vec} (hg : g.Two) {p : Flat} (h : planeHigh all s d g p) :
@@ -202,10 +202,10 @@ theorem high_off {s d : Rat} (hs : Scale s) (d0 : 0 ≤ d) (d1 : d ≤ 1) {g : V
   have w3 : ab (t - fade d) ≤ 150 * u2 := by grind
   have ad : ab (d - 1) ≤ 1 := by rw [ab_le]; constructor <;> grind
   have de := near2 h8 ad
-  have E := fun {q : Rat} (hq : ab q ≤ 1) => entry_off hs h3 w3 F hq
+  have E := fun {q : Rat} (hq : ab q ≤ 1) => entry_off hs h3.1 w3 F hq
   have big : 160 * u2 ≤ 500 * u2 := by decide +kernel
-  exact ⟨float_off hs h4 (Rat.le_trans (E G.1) big) (unit_le F G.1), float_off hs h5 (Rat.le_trans (E G.2.2) big) (unit_le F G.2.2),
-    float_off hs h7 (by rw [← Rat.mul_assoc]; exact height_off hs h6 (E G.2.1) (unit_le F G.2.1) (Rat.le_trans de (by decide +kernel)) ad rfl)
+  exact ⟨float_off hs h4.1 (Rat.le_trans (E G.1) big) (unit_le F G.1), float_off hs h5.1 (Rat.le_trans (E G.2.2) big) (unit_le F G.2.2),
+    float_off hs h7.1 (by rw [← Rat.mul_assoc]; exact height_off hs h6.1 (E G.2.1) (unit_le F G.2.1) (Rat.le_trans de (by decide +kernel)) ad rfl)
       (by rw [← Rat.mul_assoc]; exact unit_le (unit_le F G.2.1) ad)⟩
 
 /-- the sum of two entries -/
