@@ -583,9 +583,9 @@ theorem sum_filter {p : Nat → Bool} {f : Nat → Int} (h : ∀ a, p a = false 
     · rw [List.map_cons, List.sum_cons, sum_filter h l]
     · rename_i hp; rw [sum_filter h l, h a (Bool.eq_false_iff.2 hp)]; omega
 
-theorem sum_sub (f g : Nat → Int) : ∀ l : List Nat, (l.map fun a => f a - g a).sum = (l.map f).sum - (l.map g).sum
+theorem sum_map_sub (f g : Nat → Int) : ∀ l : List Nat, (l.map fun a => f a - g a).sum = (l.map f).sum - (l.map g).sum
   | [] => rfl
-  | a :: l => by simp only [List.map_cons, List.sum_cons, sum_sub f g l]; omega
+  | a :: l => by simp only [List.map_cons, List.sum_cons, sum_map_sub f g l]; omega
 
 /-- so the difference of two distances is the sum of the parts that `contest` adds up -/
 theorem distOf_sub (np : NP) {i j : Nat} (hi : i < biomes) (hj : j < biomes) : distOf np j - distOf np i =
@@ -595,7 +595,7 @@ theorem distOf_sub (np : NP) {i j : Nat} (hi : i < biomes) (hj : j < biomes) : d
   rw [show ((fun s : Side => gap s.l0 s.h0 s.l1 s.h1 (np (place s.axis))) ∘ fun a => (⟨a, lowOf i a, highOf i a, lowOf j a, highOf j a⟩ : Side)) =
     fun a => gap (lowOf i a) (highOf i a) (lowOf j a) (highOf j a) (np (place a)) from rfl]
   rw [sum_filter fun a ha => ?_]
-  · unfold gap; rw [sum_sub]; unfold gapDepth; omega
+  · unfold gap; rw [sum_map_sub]; unfold gapDepth; omega
   · simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at ha
     unfold gap; rw [ha.1, ha.2]; omega
 

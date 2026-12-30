@@ -1,4 +1,5 @@
 import MeasureProof.Tile
+import MeasureProof.Plane
 
 /-! # MC-Measure counts the right cells
 
@@ -13,6 +14,12 @@ import MeasureProof.Tile
 - Cells, Depths: what tile.c finds out about blocks and cells, by ranges
 - Tile: whole tiles and the measurement
 
+and for the numbers that the ranges in tile.c depend on:
+
+- Reals, Poly: slopes, and the largest value of polynomials in a rectangle
+- Noise: a Perlin noise, and that it is at most `PERLIN_MAX` (`noise_le`)
+- Weights, Steep, Plane: a noise on a plane as a sum over lattice points, and how steep it can be (`plane_slope`)
+
 What is proven is about a model of the C code: functions that do the same as the ones in C, which are named in the comments.
 `make` checks the proofs and that the tables are the ones in C, and then it runs the model and the C code on the same numbers
 (Replay.lean). Maps of all biomes (`biome` -1 and `step` over 1) are not in it.
@@ -26,3 +33,9 @@ part of this. -/
 
 /-- info: 'MeasureProof.closest_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms MeasureProof.closest_eq
+
+/-- info: 'MeasureProof.noise_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms MeasureProof.noise_le
+
+/-- info: 'MeasureProof.plane_slope' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms MeasureProof.plane_slope
