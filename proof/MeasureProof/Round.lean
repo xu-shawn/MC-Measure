@@ -30,6 +30,7 @@ structure Arith (m : Type → Type) where
   add : Rat → Rat → m Rat
   sub : Rat → Rat → m Rat
   mul : Rat → Rat → m Rat
+  div : Rat → Rat → m Rat
   /-- a double as a float -/
   float : Rat → m Rat
   /-- the same with doubles -/
@@ -56,6 +57,7 @@ def all : Arith Can where
   add a b := Sum a b
   sub a b := Rounds (a - b)
   mul a b := fun r => r = a * b ∨ Rounds (a * b) r
+  div a b := Rounds (a / b)
   float a := fun r => Rounds a r ∧ KeepsEnds a r
   add2 a b := fun r => Rounds2 (a + b) r ∧ (a = 0 → r = b)
   sub2 a b := Rounds2 (a - b)
@@ -72,6 +74,7 @@ def one : Arith Id where
   add a b := toSingle (a + b)
   sub a b := toSingle (a - b)
   mul a b := toSingle (a * b)
+  div a b := toSingle (a / b)
   float a := toSingle a
   add2 a b := toDouble (a + b)
   sub2 a b := toDouble (a - b)
