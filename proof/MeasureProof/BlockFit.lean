@@ -107,7 +107,7 @@ theorem getD_most (l : List Nat) (k : Nat) : l.getD k 0 ≤ l.foldl max 0 := by
 
 /-- what the table says about an octave in a block, in one direction: `e` is an error that the polynomial isn't over -/
 def Known (o : Nat → Pitch) (h i : Nat) (X e : Rat) : Prop :=
-  0 ≤ e ∧ e ≤ 1083 / 10000 ∧ ∃ g : Int, -(1 / 100) ≤ X - g ∧ X - g ≤ 101 / 100 ∧ ∀ x : Rat, ab x ≤ (8 / h : Nat) → fault (X - g) (nodeStep o h i) x ≤ e
+  0 ≤ e ∧ e ≤ (rowMost o h i : Rat) / 100000 ∧ ∃ g : Int, -(1 / 100) ≤ X - g ∧ X - g ≤ 101 / 100 ∧ ∀ x : Rat, ab x ≤ (8 / h : Nat) → fault (X - g) (nodeStep o h i) x ≤ e
 
 /-- the error of the rounding in one term of `ex` -/
 def offOff (o : Nat → Pitch) (h i : Nat) : Rat := let r : Rat := rowMost o h i; 4 * (u * (amp o i * r * (1055 / 100000000))) + amp o i * r * speck + 2 * (r * speck) + 2 * speck
@@ -155,7 +155,7 @@ theorem table_round {a E c p v : Rat} (a0 : 0 ≤ a) (a1 : a ≤ 10000) (E0 : 0 
 
 theorem off_term {o : Nat → Pitch} {h i b : Nat} {t : Int} {origin v : Rat} (hf : OctaveFits o h i) (ht : Near t) (hb : b < 8) (ho : 0 ≤ origin ∧ origin ≤ 256)
     (hv : offTerm all (amp o i) (freq o i) h (Tables.off.getD (offIndex h (freq o i * h)) []) origin (nodeStart t h) (nodeOf h b 2) v) :
-    ∃ e, Known o h i (mid0 (freq o i) origin t b) e ∧ ab (v - amp o i * (1055 / 1000 * e)) ≤ offOff o h i ∧ e ≤ (rowMost o h i : Rat) / 100000 := by
+    ∃ e, Known o h i (mid0 (freq o i) origin t b) e ∧ ab (v - amp o i * (1055 / 1000 * e)) ≤ offOff o h i := by
   obtain ⟨x, h1, d, h2, k, h3, c, h4, p, h5, h6⟩ := hv
   have X := node_where hf.node hf.f0 hf.f1 ht hb (k := 2) (by omega) ho h1
   rw [show ((2 : Nat) : Rat) - 2 = 0 by decide +kernel, Rat.mul_zero, Rat.add_zero] at X
@@ -189,7 +189,7 @@ theorem off_term {o : Nat → Pitch} {h i b : Nat} {t : Int} {origin v : Rat} (h
   have small : (rowMost o h i : Rat) ≤ 10830 := by have : ((rowMost o h i : Nat) : Rat) ≤ (10830 : Nat) := by exact_mod_cast hf.most
                                                    exact this
   have e0 : (0 : Rat) ≤ ((Tables.off.getD (offIndex h (freq o i * h)) []).getD (foldBin n) 0 : Nat) := by exact_mod_cast Nat.zero_le _
-  refine ⟨(((Tables.off.getD (offIndex h (freq o i * h)) []).getD (foldBin n) 0 : Nat) : Rat) / 100000, ⟨by grind, by grind, x.floor, by grind, by grind, fun y hy => ?_⟩, ?_, by grind⟩
+  refine ⟨(((Tables.off.getD (offIndex h (freq o i * h)) []).getD (foldBin n) 0 : Nat) : Rat) / 100000, ⟨by grind, by grind, x.floor, by grind, by grind, fun y hy => ?_⟩, ?_⟩
   · have G := grid_off (R := 8 / h) (m := gridM o h i) (k := n) (second := i % 2 == 1) (t := Y - x.floor) (x := y) hf.grid (by omega) (by grind) (by grind) (by grind) (ab_le.1 hy).1 (ab_le.1 hy).2
     rw [hf.row]; exact G
   · have r := table_round (Rat.le_of_lt hf.scale.pos) hf.scale.hi e0 (Rat.le_trans mostR small) h4.1 h5 h6
@@ -416,20 +416,29 @@ def World.some (w : World) (a : Nat) (l : List Nat) (X Z : Rat) : Rat := lsum (f
 /-- what `ex` and `ez` are the sum of -/
 theorem table_sum (hf : PartFits (w.k.oct a) h l) (hl : l.Nodup) {t : Int} {b : Nat} (ht : Near t) (hb : b < 8) {origin : Nat → Rat} (ho : ∀ i, 0 ≤ origin i ∧ origin i ≤ 256) {r : Rat}
     (hr : w.offSum all a h l origin t b r) : ∃ e : Nat → Rat, (∀ i ∈ l, Known (w.k.oct a) h i (mid0 (freq (w.k.oct a) i) (origin i) t b) (e i)) ∧
-      ab (r - lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * e i)) l) ≤ tableOff (w.k.oct a) h l := by
+      ab (r - lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * e i)) l) ≤ tableOff (w.k.oct a) h l ∧ ab r ≤ tableMost (w.k.oct a) h l := by
   have pos : ∀ i ∈ l, 0 ≤ amp (w.k.oct a) i := fun i hi => Rat.le_of_lt (hf.octave i hi).scale.pos
   have r0 : ∀ i, (0 : Rat) ≤ (rowMost (w.k.oct a) h i : Rat) := fun i => by exact_mod_cast Nat.zero_le _
   have sp : 0 ≤ speck := by decide +kernel
   have m0 : 0 ≤ tableMost (w.k.oct a) h l := by
     have : 0 ≤ lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * ((rowMost (w.k.oct a) h i : Rat) / 100000))) l := lsum_nonneg fun i hi => Rat.mul_nonneg (pos i hi) (by have := r0 i; grind)
     unfold tableMost; grind
-  refine sumOver_some (X := fun i e => amp (w.k.oct a) i * (1055 / 1000 * e)) (mm := fun i => amp (w.k.oct a) i * (1055 / 1000 * ((rowMost (w.k.oct a) h i : Rat) / 100000))) hf.tableMost m0 hl
-    (fun i hi v hv => ?_) (fun i hi => ?_) ?_ hr
-  · obtain ⟨e, h1, h2, h3⟩ := off_term (hf.octave i hi) ht hb (ho i) hv
-    refine ⟨e, h1, h2, ?_⟩
-    have e0 := h1.1
+  have most : ∀ i ∈ l, ∀ e, Known (w.k.oct a) h i (mid0 (freq (w.k.oct a) i) (origin i) t b) e →
+      ab (amp (w.k.oct a) i * (1055 / 1000 * e)) ≤ amp (w.k.oct a) i * (1055 / 1000 * ((rowMost (w.k.oct a) h i : Rat) / 100000)) := by
+    intro i hi e h1
+    have e0 := h1.1; have e1 := h1.2.1
     rw [ab_mul_nonneg (pos i hi), ab_of_nonneg (show 0 ≤ 1055 / 1000 * e by grind)]
     exact Rat.mul_le_mul_of_nonneg_left (by grind) (pos i hi)
+  have key := sumOver_some (P := fun i e => Known (w.k.oct a) h i (mid0 (freq (w.k.oct a) i) (origin i) t b) e) (X := fun i e => amp (w.k.oct a) i * (1055 / 1000 * e)) (mm := fun i => amp (w.k.oct a) i * (1055 / 1000 * ((rowMost (w.k.oct a) h i : Rat) / 100000))) hf.tableMost m0 hl
+    (fun i hi v hv => by
+      obtain ⟨e, h1, h2⟩ := off_term (hf.octave i hi) ht hb (ho i) hv
+      exact ⟨e, h1, h2, most i hi e h1⟩) (fun i hi => ?_) ?_ hr
+  · obtain ⟨e, h1, h2⟩ := key
+    refine ⟨e, h1, h2, ?_⟩
+    have b1 := Rat.le_trans (ab_lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * e i)) l) (lsum_le fun i hi => most i hi (e i) (h1 i hi))
+    have b2 := ab_add (lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * e i)) l) (r - lsum (fun i => amp (w.k.oct a) i * (1055 / 1000 * e i)) l)
+    rw [show ∀ x y : Rat, x + (y - x) = y from fun x y => by grind] at b2
+    have := hf.table; unfold tableOff at this; unfold tableMost at *; grind
   · have a1 := Rat.mul_nonneg (pos i hi) (r0 i)
     have a2 := Rat.mul_nonneg (Rat.le_of_lt u_pos) (Rat.mul_nonneg a1 (show (0 : Rat) ≤ 1055 / 100000000 by decide +kernel))
     have a3 := Rat.mul_nonneg a1 sp; have a4 := Rat.mul_nonneg (r0 i) sp
@@ -453,6 +462,10 @@ theorem octave_poly {o : Nat → Pitch} {p : Perlin} {i b b' : Nat} {ex ez : Rat
     · have e : (4 : Rat) / (8 : Nat) = 1 / 2 := by decide +kernel
       rw [e, ab_mul_nonneg (by decide +kernel)]; exact ⟨by show _ ≤ (1 : Rat); grind, by grind⟩
   have F := field_fit p.field_two (Y := p.b) g0 g1 k0 k1 s.1 (show nodeStep o h i ≤ 3 / 8 by grind) (scale hx).2 (scale hz).2 (G _ (scale hx).1) (K _ (scale hz).1)
+  have small : (rowMost o h i : Rat) ≤ 10830 := by have : ((rowMost o h i : Nat) : Rat) ≤ (10830 : Nat) := by exact_mod_cast hf.most
+                                                   exact this
+  have e1 : ex ≤ 1083 / 10000 := by grind
+  have d1 : ez ≤ 1083 / 10000 := by grind
   have prod : ex * ez ≤ 55 / 1000 * ex + 55 / 1000 * ez := by
     have := Rat.mul_le_mul_of_nonneg_left d1 e0; have := Rat.mul_le_mul_of_nonneg_right e1 d0; grind
   -- the places
@@ -486,8 +499,8 @@ theorem block_poly_off (hw : w.Ok) (hf : PartFits (w.k.oct a) h l) (hl : l.Nodup
   have hR : 8 / h = 1 ∨ 8 / h = 2 := by rcases hf.dist with h | h <;> rw [h] <;> decide
   have hR2 : ((8 / h : Nat) : Rat) = 4 / h * 2 := by rcases hf.dist with h | h <;> rw [h] <;> decide +kernel
   obtain ⟨C, hC, P⟩ := fit_off hq (nodes_flat hw hf hx hz hbx hbz hg) hf.fit hc
-  obtain ⟨dx, kx, sx⟩ := table_sum hf hl hx hbx (fun i => (hw.oct a i).a) hex
-  obtain ⟨dz, kz, sz⟩ := table_sum hf hl hz hbz (fun i => (hw.oct a i).c) hez
+  obtain ⟨dx, kx, sx, _⟩ := table_sum hf hl hx hbx (fun i => (hw.oct a i).a) hex
+  obtain ⟨dz, kz, sz, _⟩ := table_sum hf hl hz hbz (fun i => (hw.oct a i).c) hez
   refine ⟨C, hC, fun i j S S' x z e hu hv hS hS' => ?_⟩
   have qp : 0 ≤ (4 : Rat) / h := by rcases hq with h | h <;> rw [h] <;> decide +kernel
   have sc : ∀ {y : Rat}, ab y ≤ 2 → ab (4 / h * y) ≤ (8 / h : Nat) := fun hy => by rw [hR2, ab_mul_nonneg qp]; exact Rat.mul_le_mul_of_nonneg_left hy qp
