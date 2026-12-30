@@ -285,10 +285,12 @@ theorem addShift_off {o : Nat → Pitch} {n : Nat} {T b run0 line0 v : Rat} {y o
 def tile0 (t : Int) : Rat := 64 * t
 
 /-- `s->su` and `s->sv` for cell `i j` of a tile: how far it is shifted, in cells -/
-def World.su (w : World) (tx tz : Int) (i j : Nat) : Can Rat := addShift all w.k.shift w.k.ns (fun k => (w.shift k).b) (fun k => (w.shift k).c) (fun k => (w.shift k).a)
-  (fun k => (w.shift k).field.kji) (tile0 tz) (tile0 tx) j i
-def World.sv (w : World) (tx tz : Int) (i j : Nat) : Can Rat := addShift all w.k.shift w.k.ns (fun k => (w.shift k).c) (fun k => (w.shift k).b) (fun k => (w.shift k).a)
-  (fun k => (w.shift k).field.jki) (tile0 tx) (tile0 tz) i j
+def World.suBy (w : World) {m : Type → Type} [Monad m] (A : Arith m) (tx tz : Int) (i j : Nat) : m Rat :=
+  addShift A w.k.shift w.k.ns (fun k => (w.shift k).b) (fun k => (w.shift k).c) (fun k => (w.shift k).a) (fun k => (w.shift k).field.kji) (tile0 tz) (tile0 tx) j i
+def World.svBy (w : World) {m : Type → Type} [Monad m] (A : Arith m) (tx tz : Int) (i j : Nat) : m Rat :=
+  addShift A w.k.shift w.k.ns (fun k => (w.shift k).c) (fun k => (w.shift k).b) (fun k => (w.shift k).a) (fun k => (w.shift k).field.jki) (tile0 tx) (tile0 tz) i j
+abbrev World.su (w : World) (tx tz : Int) (i j : Nat) : Can Rat := w.suBy all tx tz i j
+abbrev World.sv (w : World) (tx tz : Int) (i j : Nat) : Can Rat := w.svBy all tx tz i j
 
 /-- no sum in it is over this -/
 def shiftMost : Rat := 10
