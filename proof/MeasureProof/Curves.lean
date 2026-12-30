@@ -11,7 +11,7 @@ namespace MeasureProof
 /-- `RULES.land.at` -/
 def mark (i : Nat) : Rat := bin (Tables.places.getD i (0, 0))
 /-- the most that the ridges can be, 1 and some room for rounding -/
-def topRidge : Rat := 1 + 1 / 1048576
+def topRidge : Rat := 1 + 1 / 131072
 /-- piece `i` of the curves goes from `rim i` to `rim (i + 1)`, and its polynomial is in powers of the distance from `origin i` -/
 def rim (i : Nat) : Rat := if i = 0 then -8 else if i ≤ 9 then mark (i - 1) else topRidge
 def origin (i : Nat) : Rat := mark (i - 1)

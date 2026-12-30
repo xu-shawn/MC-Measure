@@ -224,14 +224,14 @@ theorem vmax_pick (a b : Rat) : vmax a b = a ∨ vmax a b = b := by unfold vmax;
 
 /-- one end of `v`: `a + S (b - a)` for `S0` or `S1`, that are calculated as `s0` and `s1` -/
 theorem end_off {a b l S0 S1 s0 s1 m0 m1 : Rat} {pick : Rat → Rat → Rat} (hp : ∀ a b, pick a b = a ∨ pick a b = b) (hn : ∀ a b c d e, ab (a - c) ≤ e → ab (b - d) ≤ e → ab (pick a b - pick c d) ≤ e)
-    (ha : ab a ≤ 4001 / 1000) (hb : ab b ≤ 4001 / 1000) (hl : Rounds (b - a) l) (h0 : (Est.mk 1 (10 * u)).Of s0 S0) (h1 : (Est.mk 1 (10 * u)).Of s1 S1)
+    {M : Rat} (hM : 0 ≤ M ∧ M ≤ 4001 / 1000) (ha : ab a ≤ M) (hb : ab b ≤ M) (hl : Rounds (b - a) l) (h0 : (Est.mk 1 (10 * u)).Of s0 S0) (h1 : (Est.mk 1 (10 * u)).Of s1 S1)
     (p0 : 0 ≤ S0) (p1 : 0 ≤ S1) (hm0 : m0 = s0 * l ∨ Rounds (s0 * l) m0) (hm1 : m1 = s1 * l ∨ Rounds (s1 * l) m1) {r : Rat} (hr : Rounds (a + pick m0 m1) r) :
-    ab (r - (a + pick (S0 * (b - a)) (S1 * (b - a)))) ≤ 102 * u ∧ ab r ≤ 4001 / 1000 + 102 * u := by
+    ab (r - (a + pick (S0 * (b - a)) (S1 * (b - a)))) ≤ 102 * u ∧ ab r ≤ M + 102 * u := by
   have L := (Est.Of.just (show ab (b - a) ≤ 8002 / 1000 by have := ab_sub b a; grind)).wide (Or.inr hl) (by decide +kernel)
   have e0 := Rat.le_trans ((h0.mul L).wide hm0 (by decide +kernel)).off (show _ ≤ 97 * u by decide +kernel)
   have e1 := Rat.le_trans ((h1.mul L).wide hm1 (by decide +kernel)).off (show _ ≤ 97 * u by decide +kernel)
   have near := hn _ _ _ _ _ e0 e1
-  have most : ab (a + pick (S0 * (b - a)) (S1 * (b - a))) ≤ 4001 / 1000 := by
+  have most : ab (a + pick (S0 * (b - a)) (S1 * (b - a))) ≤ M := by
     rcases hp (S0 * (b - a)) (S1 * (b - a)) with e | e <;> rw [e]
     · have := ab_mix_le p0 (Rat.le_trans (le_ab _) h0.most) ha hb; rwa [show (1 - S0) * a + S0 * b = a + S0 * (b - a) by grind] at this
     · have := ab_mix_le p1 (Rat.le_trans (le_ab _) h1.most) ha hb; rwa [show (1 - S1) * a + S1 * b = a + S1 * (b - a) by grind] at this
@@ -244,7 +244,7 @@ theorem end_off {a b l S0 S1 s0 s1 m0 m1 : Rat} {pick : Rat → Rat → Rat} (hp
   unfold u speck at *; constructor <;> grind
 
 section
-variable {K : List Point} {x v : Span} {child : Nat → Can Span} {i : Nat}
+variable {K : List Point} {x v : Span} {child : Nat → Can Span} {i : Nat} {N : Nat → Prop} {M : Rat}
 
 /-- what is checked for a part: its points are not too close and not far from 0 -/
 def partFits (K : List Point) (i : Nat) : Bool :=
@@ -261,9 +261,9 @@ theorem edge_high {T t k : Rat} (hT : t ≤ T) (h0 : 0 ≤ t) (h : ab (k - T) �
   rw [ab_of_nonneg (by grind)] at h; unfold u at *; grind
 
 /-- **The range in one part.** No number in it is much over 4, and if `X` is in this part then the spline at `X` is in the range -/
-theorem knotRange_off (hf : partFits K i = true) (hx : x.In 100000) (hin : inPart K x i) (hi : i ≠ 0 ∧ i < K.length ∨ (knot K (rightOf K i)).2 = (knot K (leftOf i)).2)
-    (hc : ∀ c y, child c y → y.In (4001 / 1000)) (h : knotRange all K x child i v) :
-    v.In (4001 / 1000 + 102 * u) ∧ ∀ (V : Nat → Rat) (e X : Rat), 0 ≤ e → (∀ c y, child c y → y.near e (V c)) → x.has X →
+theorem knotRange_off (hM : 0 ≤ M ∧ M ≤ 4001 / 1000) (hN : N (knot K (leftOf i)).2 ∧ N (knot K (rightOf K i)).2) (hf : partFits K i = true) (hx : x.In 100000) (hin : inPart K x i) (hi : i ≠ 0 ∧ i < K.length ∨ (knot K (rightOf K i)).2 = (knot K (leftOf i)).2)
+    (hc : ∀ c, N c → ∀ y, child c y → y.In M) (h : knotRange all K x child i v) :
+    v.In (M + 102 * u) ∧ ∀ (V : Nat → Rat) (e X : Rat), 0 ≤ e → (∀ c, N c → ∀ y, child c y → y.near e (V c)) → x.has X →
       (knot K (rightOf K i)).2 = (knot K (leftOf i)).2 ∨ ((knot K (leftOf i)).1 ≤ X ∧ X ≤ (knot K (rightOf K i)).1) → v.near (e + knotErr) (spotX V K i X) := by
   unfold knotRange at h
   unfold partFits at hf
@@ -275,17 +275,17 @@ theorem knotRange_off (hf : partFits K i = true) (hx : x.In 100000) (hin : inPar
   split at h
   · rename_i e
     rw [show v = a from h]
-    have A := hc _ _ ha
+    have A := hc _ hN.1 _ ha
     have : 0 ≤ 102 * u := by decide +kernel
     refine ⟨⟨Rat.le_trans A.1 (by grind), Rat.le_trans A.2 (by grind)⟩, fun V e' X e0 hV _ _ => ?_⟩
     rw [ite_eq_left e]
-    have := hV _ _ ha; unfold Span.near at *; constructor <;> grind
+    have := hV _ hN.1 _ ha; unfold Span.near at *; constructor <;> grind
   · rename_i ne
     obtain ⟨b, hb, W, hW, q, hq, y0, hy0, k0', hk0, y1, hy1, k1', hk1, s0, hs0, s1, hs1, l0, hl0, h0, hh0, m0, hm0, m1, hm1, lo, hlo, n0, hn0, n1, hn1, hi', hhi, hv⟩ := h
     rw [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hf
     obtain ⟨w0, w1, l4⟩ := hf.resolve_left ne
     have hi := hi.resolve_right ne
-    have A := hc _ _ ha; have B := hc _ _ hb
+    have A := hc _ hN.1 _ ha; have B := hc _ hN.2 _ hb
     have r0 := hin.1.resolve_left hi.1; have r1 := hin.2.resolve_left (by omega)
     have W0 : 0 < r.1 - l.1 := by grind
     have off0 := share_off w0 w1 (show ab (x.lo - l.1) ≤ 200000 by have := ab_sub x.lo l.1; have := hx.1; grind) hW hq hy0 hk0
@@ -303,8 +303,8 @@ theorem knotRange_off (hf : partFits K i = true) (hx : x.In 100000) (hin : inPar
     have p0 : 0 ≤ ease (vmax k0' 0) := Rat.mul_nonneg (sq_nonneg _) (by have : vmax k0' 0 ≤ 1001 / 1000 := by unfold vmax; split <;> grind
                                                                         grind)
     have p1 : 0 ≤ ease (vmin k1' 1) := Rat.mul_nonneg (sq_nonneg _) (by have := vmin_2 k1' 1; grind)
-    have LO := end_off vmin_pick (fun _ _ _ _ _ => vmin_near) A.1 B.1 hl0 e0 e1 p0 p1 hm0 hm1 hlo.1
-    have HI := end_off vmax_pick (fun _ _ _ _ _ => vmax_near) A.2 B.2 hh0 e0 e1 p0 p1 hn0 hn1 hhi.1
+    have LO := end_off vmin_pick (fun _ _ _ _ _ => vmin_near) hM A.1 B.1 hl0 e0 e1 p0 p1 hm0 hm1 hlo.1
+    have HI := end_off vmax_pick (fun _ _ _ _ _ => vmax_near) hM A.2 B.2 hh0 e0 e1 p0 p1 hn0 hn1 hhi.1
     rw [show v = ⟨lo, hi'⟩ from hv]
     refine ⟨⟨LO.2, HI.2⟩, fun V e X e0 hV hX g => ?_⟩
     obtain ⟨g0, g1⟩ := g.resolve_left ne
@@ -312,7 +312,7 @@ theorem knotRange_off (hf : partFits K i = true) (hx : x.In 100000) (hin : inPar
     have E := ease_ends T (edge_low (scale hX.1) T.1 T.2 off0) (edge_high (scale hX.2) T.1 off1 T.2) u4.1
     have ML := (ends_mix E.1 E.2 (show ab (b.lo - a.lo) ≤ 8002 / 1000 by have := ab_sub b.lo a.lo; have := A.1; have := B.1; grind) (by grind)).1
     have MH := (ends_mix E.1 E.2 (show ab (b.hi - a.hi) ≤ 8002 / 1000 by have := ab_sub b.hi a.hi; have := A.2; have := B.2; grind) (by grind)).2
-    have va := hV _ _ ha; have vb := hV _ _ hb
+    have va := hV _ hN.1 _ ha; have vb := hV _ hN.2 _ hb
     rw [ite_eq_right ne]; unfold ramp; rw [clamp_same T]
     have ST := ease_range T
     generalize ease ((X - l.1) / (r.1 - l.1)) = Z at *
@@ -363,12 +363,18 @@ theorem spot_range {X : Rat} (h0 : K ≠ []) : spotOf K X ≤ K.length ∧ ((spo
       rw [get _ (by unfold spotOf at c; omega)] at this
       unfold rightOf; rw [ite_eq_left (by omega)]; exact this
 
-theorem knotLoop_off (hf : knotsFit K = true) (h0 : K ≠ []) (hx : x.In 100000) (hc : ∀ c y, child c y → y.In (4001 / 1000)) : ∀ (n : Nat), i + n ≤ K.length → ∀ y, knotLoop all K x child i n y →
-    (-(4001 / 1000 + 102 * u) ≤ y.lo ∧ y.hi ≤ 4001 / 1000 + 102 * u) ∧ ∀ j, i ≤ j → j ≤ i + n → inPart K x j → ∃ v, knotRange all K x child j v ∧ y.lo ≤ v.lo ∧ v.hi ≤ y.hi := by
-  have size : ∀ j ≤ K.length, inPart K x j → ∀ v, knotRange all K x child j v → -(4001 / 1000 + 102 * u) ≤ v.lo ∧ v.hi ≤ 4001 / 1000 + 102 * u := by
+theorem part_number (hK : ∀ p ∈ K, N p.2) (h0 : K ≠ []) (hi : i ≤ K.length) : N (knot K (leftOf i)).2 ∧ N (knot K (rightOf K i)).2 := by
+  have p : 0 < K.length := List.length_pos_iff.2 h0
+  have get : ∀ j < K.length, N (knot K j).2 := by
+    intro j hj; unfold knot; rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj]; exact hK _ (List.getElem_mem hj)
+  exact ⟨get _ (by unfold leftOf; split <;> omega), get _ (by unfold rightOf; split <;> omega)⟩
+
+theorem knotLoop_off (hM : 0 ≤ M ∧ M ≤ 4001 / 1000) (hK : ∀ p ∈ K, N p.2) (hf : knotsFit K = true) (h0 : K ≠ []) (hx : x.In 100000) (hc : ∀ c, N c → ∀ y, child c y → y.In M) : ∀ (n : Nat), i + n ≤ K.length → ∀ y, knotLoop all K x child i n y →
+    (-(M + 102 * u) ≤ y.lo ∧ y.hi ≤ M + 102 * u) ∧ ∀ j, i ≤ j → j ≤ i + n → inPart K x j → ∃ v, knotRange all K x child j v ∧ y.lo ≤ v.lo ∧ v.hi ≤ y.hi := by
+  have size : ∀ j ≤ K.length, inPart K x j → ∀ v, knotRange all K x child j v → -(M + 102 * u) ≤ v.lo ∧ v.hi ≤ M + 102 * u := by
     intro j hj hin v hv
     unfold knotsFit at hf; rw [List.all_eq_true] at hf
-    have := (knotRange_off (hf j (List.mem_range.2 (by omega))) hx hin (part_kind h0 hj) hc hv).1
+    have := (knotRange_off hM (part_number hK h0 hj) (hf j (List.mem_range.2 (by omega))) hx hin (part_kind h0 hj) hc hv).1
     exact ⟨(ab_le.1 this.1).1, (ab_le.1 this.2).2⟩
   intro n
   induction n with
@@ -380,8 +386,10 @@ theorem knotLoop_off (hf : knotsFit K = true) (h0 : K ≠ []) (hx : x.In 100000)
       exact ⟨size i hn c _ hv, fun j h1 h2 _ => by have : j = i := by omega
                                                    subst this; exact ⟨y, hv, Rat.le_refl, Rat.le_refl⟩⟩
     · rw [ite_eq_right c] at hy; subst hy
-      exact ⟨by decide +kernel, fun j h1 h2 h3 => by have : j = i := by omega
-                                                     subst this; exact absurd h3 c⟩
+      have : 102 * u ≤ 1 ∧ 0 ≤ 102 * u := by decide +kernel
+      refine ⟨by constructor <;> (dsimp only; grind), fun j h1 h2 h3 => ?_⟩
+      have : j = i := by omega
+      subst this; exact absurd h3 c
   | succ n ih =>
     intro hn y ⟨z, hz, v, hv, hy⟩
     have ⟨I1, I2⟩ := ih (by omega) z hz
@@ -401,9 +409,9 @@ theorem knotLoop_off (hf : knotsFit K = true) (h0 : K ≠ []) (hx : x.In 100000)
       · exact I2 j h1 (by omega) h3
 
 /-- **What `knots_range` finds**: the spline is in the range, but for the error `e` of the ranges at its points and one more for the rounding -/
-theorem knotsRange_off (hf : knotsFit K = true) (hr : rising K = true) (h0 : K ≠ []) (hx : x.In 100000) {x0 x1 : Rat} (l0 : x0 ≤ x.lo) (l1 : x.hi ≤ x1) (hc : ∀ c y, child c y → y.In (4001 / 1000))
+theorem knotsRange_off (hM : 0 ≤ M ∧ M ≤ 4001 / 1000) (hK : ∀ p ∈ K, N p.2) (hf : knotsFit K = true) (hr : rising K = true) (h0 : K ≠ []) (hx : x.In 100000) {x0 x1 : Rat} (l0 : x0 ≤ x.lo) (l1 : x.hi ≤ x1) (hc : ∀ c, N c → ∀ y, child c y → y.In M)
     (h : knotsRange all K x x0 x1 child v) {X : Rat} (hX : x.has X) :
-    v.In (4001 / 1000 + 102 * u) ∧ ∀ (V : Nat → Rat) (e : Rat), 0 ≤ e → (∀ c y, child c y → y.near e (V c)) → v.near (e + knotErr) (smooth V X K) := by
+    v.In (M + 102 * u) ∧ ∀ (V : Nat → Rat) (e : Rat), 0 ≤ e → (∀ c, N c → ∀ y, child c y → y.near e (V c)) → v.near (e + knotErr) (smooth V X K) := by
   have sp := spot_range (X := X) h0
   have hin : inPart K x (spotOf K X) := ⟨sp.2.1.imp id fun h => Rat.le_trans h hX.2, sp.2.2.imp id fun h => Rat.le_trans hX.1 h⟩
   have where' : (knot K (rightOf K (spotOf K X))).2 = (knot K (leftOf (spotOf K X))).2 ∨ ((knot K (leftOf (spotOf K X))).1 ≤ X ∧ X ≤ (knot K (rightOf K (spotOf K X))).1) := by
@@ -415,14 +423,14 @@ theorem knotsRange_off (hf : knotsFit K = true) (hr : rising K = true) (h0 : K �
   have c : spotOf K x1 ≤ K.length := (spot_range h0).1
   have F := hf
   unfold knotsFit at F; rw [List.all_eq_true] at F
-  have one := fun w hw => knotRange_off (v := w) (F (spotOf K X) (List.mem_range.2 (by omega))) hx hin (part_kind h0 sp.1) hc hw
+  have one := fun w hw => knotRange_off hM (v := w) (part_number hK h0 sp.1) (F (spotOf K X) (List.mem_range.2 (by omega))) hx hin (part_kind h0 sp.1) hc hw
   unfold knotsRange at h
   split at h
   · rename_i e
     rw [show spotOf K x0 = spotOf K X by omega] at h
     have := one v h
     exact ⟨this.1, fun V e e0 hV => by rw [smooth_part h0 hr]; exact this.2 V e X e0 hV hX where'⟩
-  · obtain ⟨I1, I2⟩ := knotLoop_off hf h0 hx hc _ (by omega) v h
+  · obtain ⟨I1, I2⟩ := knotLoop_off hM hK hf h0 hx hc _ (by omega) v h
     obtain ⟨w, w1, w2, w3⟩ := I2 (spotOf K X) a (by omega) hin
     have := one w w1
     have s1 := ab_le.1 this.1.1; have s2 := ab_le.1 this.1.2
