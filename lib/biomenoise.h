@@ -305,6 +305,10 @@ int climateToBiome(int mc, const uint64_t np[6], uint64_t *dat);
  */
 void setClimateParaSeed(BiomeNoise *bn, uint64_t seed, int large, int nptype, int nmax);
 double sampleClimatePara(const BiomeNoise *bn, int64_t *np, double x, double z);
+/// A single value of what sampleBiomeNoise() calculates (MC 26.4), before it is
+/// rounded towards 0. Not for NP_DEPTH.
+float sampleClimateOne264(const BiomeNoise *bn, int nptype, int x, int z,
+    uint32_t sample_flags);
 
 /**
  * Currently, in 1.18, we have to generate biomes one chunk at a time to get an

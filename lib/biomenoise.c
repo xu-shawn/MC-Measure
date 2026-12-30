@@ -1293,6 +1293,21 @@ static void sampleClimate264(const BiomeNoise *bn, int64_t *np, int x, int y, in
     np[NP_WEIRDNESS]       = (int64_t)(w * 10000.0F);
 }
 
+// One of the climate values above on its own, any but the depth, as it is
+// before it is rounded towards 0
+float sampleClimateOne264(const BiomeNoise *bn, int nptype, int x, int z,
+    uint32_t sample_flags)
+{
+    const DoublePerlinNoise *n = bn->climate;
+    double px = x, pz = z;
+    if (!(sample_flags & SAMPLE_NO_SHIFT))
+    {
+        px += sampleDoublePerlinf(&n[NP_SHIFT], bn->amp[NP_SHIFT], x, 0, z) * 4.0F;
+        pz += sampleDoublePerlinf(&n[NP_SHIFT], bn->amp[NP_SHIFT], z, x, 0) * 4.0F;
+    }
+    return sampleDoublePerlinf(&n[nptype], bn->amp[nptype], px, 0, pz) * 10000.0F;
+}
+
 void initBiomeNoise(BiomeNoise *bn, int mc)
 {
     SplineStack *ss = &bn->ss;
