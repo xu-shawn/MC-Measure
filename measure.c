@@ -154,8 +154,9 @@ static const uint32_t COLORS[256] = {
 };
 
 /* One tile of a patch: the cells that count, the cells that connect (these and bridged rivers), and those reached so far.
+   known: the blocks of 8 x 8 cells where that is known, a bit for each. Until then all cells of a block connect
    in: cells just outside its four sides that were reached and have to be continued from, a bit per cell */
-typedef struct { int tx, tz; uint8_t queued, running, known; uint64_t in[4], count[TILE], pass[TILE], vis[TILE]; } Tile;
+typedef struct { int tx, tz; uint8_t queued, running, ready; uint64_t known, in[4], count[TILE], pass[TILE], vis[TILE]; } Tile;
 
 enum { NORTH, SOUTH, WEST, EAST };
 
@@ -246,33 +247,67 @@ static inline uint64_t span(uint64_t s, uint64_t m)
     return a | b;
 }
 
+#define BLOCK 8
+/* the cells of a row that are in some blocks, and the other way around the blocks that some cells are in */
+static inline uint64_t block_row(uint64_t b)
+{
+    b = (b | b << 28) & 0x0000000f0000000fULL;
+    b = (b | b << 14) & 0x0003000300030003ULL;
+    b = (b | b << 7) & 0x0101010101010101ULL;
+    return b * 0xff;
+}
+static inline unsigned row_blocks(uint64_t c)
+{
+    c |= c >> 4; c |= c >> 2; c |= c >> 1;
+    return (unsigned)((c & 0x0101010101010101ULL) * 0x0102040810204080ULL >> 56);
+}
+
 /* continues the fill through a tile from its sides, or from the cell sx sz in it. Called with the lock, works without it */
 static void fill_tile(Patch *p, Tile *t, Scratch *s, int sx, int sz)
 {
-    uint64_t in[4], f[TILE], open[TILE];
+    uint64_t in[4], from[TILE], f[TILE], open[TILE];
     memcpy(in, t->in, sizeof in);
     memset(t->in, 0, sizeof in);
     t->queued = 0; t->running = 1;
     p->busy++;
     pthread_mutex_unlock(&lock);
 
-    if (!t->known) tile_patch(p->w, p->t, s, t->tx, t->tz, t->count, t->pass);
+    int started = 0;
+    if (!t->ready) memset(t->pass, 255, sizeof t->pass);
     for (int j = 0; j < TILE; j++)
     {
-        uint64_t c = (in[WEST] >> j & 1) | (in[EAST] >> j & 1) << 63;
-        if (j == 0) c |= in[NORTH];
-        if (j == TILE - 1) c |= in[SOUTH];
-        if (j == sz) c |= 1ULL << sx;
-        open[j] = t->pass[j] & ~t->vis[j];
-        f[j] = span(c, open[j]);
+        from[j] = (in[WEST] >> j & 1) | (in[EAST] >> j & 1) << 63;
+        if (j == 0) from[j] |= in[NORTH];
+        if (j == TILE - 1) from[j] |= in[SOUTH];
+        if (j == sz) from[j] |= 1ULL << sx;
+        f[j] = 0;
     }
-    for (int more = 1; more;)
-    {
-        more = 0;
-        for (int j = 1; j < TILE; j++)
-            if (f[j - 1] & open[j] & ~f[j]) { f[j] |= span(f[j - 1], open[j]); more = 1; }
-        for (int j = TILE - 2; j >= 0; j--)
-            if (f[j + 1] & open[j] & ~f[j]) { f[j] |= span(f[j + 1], open[j]); more = 1; }
+    for (;;)
+    {   /* fills what is known, then looks at the blocks that were touched and goes on */
+        uint64_t want = 0, sure[TILE];
+        for (int j = 0; j < TILE; j++)
+        {
+            sure[j] = block_row(t->known >> (j / BLOCK * (TILE / BLOCK)) & 0xff);
+            open[j] = t->pass[j] & ~t->vis[j] & sure[j];
+            f[j] = span(f[j] | from[j], open[j]);
+        }
+        for (int more = 1; more;)
+        {
+            more = 0;
+            for (int j = 1; j < TILE; j++)
+                if (f[j - 1] & open[j] & ~f[j]) { f[j] |= span(f[j - 1], open[j]); more = 1; }
+            for (int j = TILE - 2; j >= 0; j--)
+                if (f[j + 1] & open[j] & ~f[j]) { f[j] |= span(f[j + 1], open[j]); more = 1; }
+        }
+        if (!~t->known) break;
+        for (int j = 0; j < TILE; j++)
+        {
+            uint64_t c = from[j] | f[j] << 1 | f[j] >> 1 | (j ? f[j - 1] : 0) | (j < TILE - 1 ? f[j + 1] : 0);
+            want |= (uint64_t)row_blocks(c & ~sure[j]) << (j / BLOCK * (TILE / BLOCK));
+        }
+        if (!want) break;
+        if (!started) { tile_start(p->w, p->t, s, t->tx, t->tz); started = 1; }
+        t->known |= tile_blocks(s, want, t->count, t->pass);
     }
 
     uint64_t any = 0, out[4] = {f[0], f[TILE - 1], 0, 0};
@@ -291,7 +326,7 @@ static void fill_tile(Patch *p, Tile *t, Scratch *s, int sx, int sz)
     }
 
     pthread_mutex_lock(&lock);
-    t->running = 0; t->known = 1;
+    t->running = 0; t->ready = 1;
     p->busy--;
     if (any)
     {
@@ -311,7 +346,7 @@ static void fill_tile(Patch *p, Tile *t, Scratch *s, int sx, int sz)
         {
             if (!out[k]) continue;
             Tile *o = tile_at(p, t->tx + DX[k], t->tz + DZ[k]);
-            if (o->known && !o->running)
+            if (o->ready && !o->running)
             {   /* nothing to do if those cells were reached already or don't connect */
                 uint64_t left = 0;
                 if (k < WEST) left = o->pass[k == NORTH ? TILE - 1 : 0] & ~o->vis[k == NORTH ? TILE - 1 : 0];
@@ -661,7 +696,7 @@ static void write_images(const Patch *p, const char *base, const char **lines, i
 
     uint8_t *map = gen_map(p, mx0, mz0, w, h, f), *only = malloc(n), show[256] = {0};
     show[p->target] = 1;
-    for (int i = 0; i < 4 && p->t->bridge; i++) show[p->t->cross[i]] = 1;
+    for (int i = 0; i < 4 && p->t->p->bridge; i++) show[p->t->p->cross[i]] = 1;
     for (size_t i = 0; i < n; i++) only[i] = in[i] && show[map[i]] ? map[i] : C_BG;
 
     Img ms = { map, w, h }, os = { only, w, h };

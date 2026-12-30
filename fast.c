@@ -1,126 +1,31 @@
 /* fast.c: the biomes of whole tiles of 64 x 64 cells, the same as cubiomes gives cell by cell but many times faster.
-
-   The climate of a tile is worked out in single precision, several cells at a time. That is not exact, but it is never
-   off by more than a small part of the game's own unit (1/10000), and it doesn't have to be exact: a biome only changes
-   where a value crosses the edge of a climate range. A cell is only decided here if every value is at least NEAR units
-   away from every edge that matters. The few cells that are closer are handed to cubiomes, so the result is exact.
-
-   The rest of the speed comes from not calculating what can't change the answer:
-   - noises that don't matter for the biome being measured are skipped (an ocean needs only temperature and
-     continentalness), and cells already ruled out by one noise don't get the next
-   - the fine octaves of continentalness are only added where the coarse ones leave it open
-   - the terrain spline is only needed below the height where caves can start
-
-   This file can be compiled with any floating point flags, the rest needs -ffp-contract=off. */
+   This file has what has to be known about a world and about the biome to look for. tile.c has the calculation. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <pthread.h>
-#include "fast.h"
+#include "tile.h"
 #include "tables/btree264.h"
 
-/* gcc on Windows can't align the stack for 32 byte vectors, the Makefile sets UNALIGNED_MOVES if the assembler can work
-   around that */
-#if defined(__AVX2__) && (!defined(_WIN32) || defined(UNALIGNED_MOVES))
-#define VL 8
-#else
-#define VL 4
-#endif
-#ifdef __SSE2__
-#include <immintrin.h>
-#endif
+/* for a Perlin noise of amplitude 1: the most it can be, its largest slope along an axis, and the most it can be off by
+   rounding, in 2^-24, for a place that is given, in cubiomes and in tile.c. check.c finds these numbers again */
+#define PERLIN_MAX 1.0364f
+#define SLOPE_MAX 3.751
+#define BEND_MAX 12.04      /* how fast the slope changes */
+#define GAME_OFF 95
+#define OURS_OFF 28
+/* and by rounding in the polynomials of tile.c, for each kind of them, see Fit */
+#define FIT_OFF_8 100
+#define FIT_OFF_4 560
+#define FIT_OFF_FINE 3900
 
-typedef float vf __attribute__((vector_size(VL * 4)));
-typedef int32_t vi __attribute__((vector_size(VL * 4)));
-
-#define VN (TAREA / VL)     /* vectors in a tile */
-#define VROW (TILE / VL)    /* vectors in a row of it */
-#define NEAR 2.0f           /* 1 for the rounding down to whole units and for which end of a range belongs to it, 1 for the error */
-#define PAD 10              /* the shift noise moves a cell by less than 9.7 cells */
-#define NODES 48            /* lattice points across a tile and its padding at the finest octave, 2 cells apart */
-#define PERLIN_MAX 1.0364f  /* the most a Perlin noise can be */
-#define COARSE 5            /* octaves of continentalness to start with */
-
-#define SPLAT(x) ((x) - (vf){0})
-
-/* for the results of comparisons: is any lane true, and a bit per lane */
-static inline int any(vi m)
-{
-#if VL == 8
-    return !_mm256_testz_si256((__m256i)m, (__m256i)m);
-#elif defined(__SSE2__)
-    return _mm_movemask_epi8((__m128i)m) != 0;
-#else
-    int32_t r = 0;
-    for (int i = 0; i < VL; i++) r |= m[i];
-    return r != 0;
-#endif
-}
-
-static inline unsigned bits(vi m)
-{
-#if VL == 8
-    return _mm256_movemask_ps((__m256)m);
-#elif defined(__SSE2__)
-    return _mm_movemask_ps((__m128)m);
-#else
-    unsigned r = 0;
-    for (int i = 0; i < VL; i++) r |= (unsigned)(m[i] & 1) << i;
-    return r;
-#endif
-}
-
-static inline vf blend(vi m, vf a, vf b) { return (vf)((m & (vi)a) | (~m & (vi)b)); }
-static inline vf vmax(vf a, vf b) { return blend(a > b, a, b); }
-static inline vf vmin(vf a, vf b) { return blend(a < b, a, b); }
-static inline vf vabs(vf a) { return (vf)((vi)a & 0x7fffffff); }
-static inline vf fade(vf t) { return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f); }
-static inline vf vlerp(vf t, vf a, vf b) { return a + t * (b - a); }
-
-/* the planes of the lattice points ix, turned from one per point into one vector per coefficient */
-static inline void get_planes(const float (*n)[4], const int32_t *ix, vf g[3])
-{
-#if VL == 8
-#define PAIR(i) _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_load_ps(n[ix[i]])), _mm_load_ps(n[ix[i + 4]]), 1)
-    __m256 r0 = PAIR(0), r1 = PAIR(1), r2 = PAIR(2), r3 = PAIR(3);
-#undef PAIR
-    __m256 a = _mm256_unpacklo_ps(r0, r1), b = _mm256_unpackhi_ps(r0, r1);
-    __m256 c = _mm256_unpacklo_ps(r2, r3), d = _mm256_unpackhi_ps(r2, r3);
-    g[0] = (vf)_mm256_shuffle_ps(a, c, 0x44);
-    g[1] = (vf)_mm256_shuffle_ps(a, c, 0xee);
-    g[2] = (vf)_mm256_shuffle_ps(b, d, 0x44);
-#elif defined(__SSE2__)
-    __m128 r0 = _mm_load_ps(n[ix[0]]), r1 = _mm_load_ps(n[ix[1]]), r2 = _mm_load_ps(n[ix[2]]), r3 = _mm_load_ps(n[ix[3]]);
-    __m128 a = _mm_unpacklo_ps(r0, r1), c = _mm_unpacklo_ps(r2, r3);
-    g[0] = (vf)_mm_movelh_ps(a, c);
-    g[1] = (vf)_mm_movehl_ps(c, a);
-    g[2] = (vf)_mm_movelh_ps(_mm_unpackhi_ps(r0, r1), _mm_unpackhi_ps(r2, r3));
-#else
-    for (int i = 0; i < VL; i++)
-        for (int k = 0; k < 3; k++) g[k][i] = n[ix[i]][k];
-#endif
-}
-
-/* ---------------------------------------------------------------------------------------------- the biome's climate */
-
-enum { T, H, C, E, W, AXES };                               /* the climate values without the depth */
-static const int NP[AXES] = {0, 1, 2, 3, 5};                /* their place in cubiomes' order */
+static const int NP[AXES] = {0, 1, 2, 3, 5};                /* the climate values' places in cubiomes' order */
 static const int AMOUNT[AXES] = {4, 4, 18, 8, 6};           /* and how many noises each one is */
 
-typedef struct { float lo[AXES], hi[AXES], dlo, dhi; int biome; } Leaf;
+/* ------------------------------------------------------------------------------------------------- the biome's climate */
 
-typedef struct Rules
-{
-    int ne[AXES];                   /* the edges inside the surface biomes' climate, and the ends of it */
-    float e[AXES][16], lo[AXES], hi[AXES];
-    int ncave, cave_axis[AXES];     /* the cave biomes, and whether a value makes a difference between them */
-    Leaf cave[8];
-    uint8_t beats[8][8];            /* [a][b]: a and b overlap, and a comes first in the tree so it gets the shared part */
-    uint8_t *lut;                   /* the surface biome by band: t h e w c */
-} Rules;
-
-static Rules RULES;
+Rules RULES;
 static pthread_once_t rules_once = PTHREAD_ONCE_INIT;
 
 static int cmp_int(const void *a, const void *b)
@@ -136,24 +41,25 @@ static inline int lut_index(const Rules *r, int t, int h, int e, int w, int c)
 
 static void build_rules(Rules *r, const uint64_t *nodes, int n, const int32_t (*param)[2])
 {
-    int32_t *e = malloc((2 * n + 3) * sizeof(int32_t));
+    uint8_t used[AXES][256] = {{0}};            /* the climate ranges of the surface biomes */
+    for (int i = 0; i < n; i++)
+    {
+        if (nodes[i] >> 56 != 0xff) continue;
+        const int32_t *d = param[nodes[i] >> 32 & 0xff];
+        if (d[0] != d[1] || d[0] % 10000) continue;     /* the surface is at the depths 0 and 1, everything else is a cave */
+        for (int a = 0; a < AXES; a++) used[a][nodes[i] >> (8 * NP[a]) & 0xff] = 1;
+    }
     for (int a = 0; a < AXES; a++)
     {
+        int32_t e[2 * 256 + 3];
         int m = 0;
-        for (int i = 0; i < n; i++)
-        {
-            if (nodes[i] >> 56 != 0xff) continue;
-            const int32_t *d = param[nodes[i] >> 32 & 0xff], *p = param[nodes[i] >> (8 * NP[a]) & 0xff];
-            if (d[0] != d[1] || d[0] % 10000) continue;     /* the surface is at the depths 0 and 1, everything else is a cave */
-            e[m++] = p[0]; e[m++] = p[1];
-        }
-        if (a == W) { e[m++] = -500; e[m++] = 0; e[m++] = 500; }    /* for the bridges */
+        for (int i = 0; i < 256; i++) if (used[a][i]) { e[m++] = param[i][0]; e[m++] = param[i][1]; }
+        if (a == W) { e[m++] = -500; e[m++] = 0; e[m++] = 501; }    /* for the bridges */
         qsort(e, m, sizeof(int32_t), cmp_int);
         r->lo[a] = e[0]; r->hi[a] = e[m - 1]; r->ne[a] = 0;
         for (int i = 0; i < m; i++)
             if (e[i] != r->lo[a] && e[i] != r->hi[a] && e[i] != e[i - 1]) r->e[a][r->ne[a]++] = e[i];
     }
-    free(e);
 
     /* The surface biomes as a lookup table, the idea is from the JUNO Project's genlut.c by bryce219.
        The tree gives a point in several boxes to the first of them, so fill them in from the last to the first */
@@ -174,8 +80,7 @@ static void build_rules(Rules *r, const uint64_t *nodes, int n, const int32_t (*
         for (int h = lo[H]; h <= hi[H]; h++)
         for (int ei = lo[E]; ei <= hi[E]; ei++)
         for (int w = lo[W]; w <= hi[W]; w++)
-        for (int c = lo[C]; c <= hi[C]; c++)
-            r->lut[lut_index(r, t, h, ei, w, c)] = nodes[i] >> 48 & 0xff;
+            memset(&r->lut[lut_index(r, t, h, ei, w, lo[C])], nodes[i] >> 48 & 0xff, hi[C] - lo[C] + 1);
     }
 
     for (int i = 0; i < n; i++)
@@ -190,20 +95,161 @@ static void build_rules(Rules *r, const uint64_t *nodes, int n, const int32_t (*
             l->hi[a] = param[nodes[i] >> (8 * NP[a]) & 0xff][1];
             if (l->lo[a] != r->lo[a] || l->hi[a] != r->hi[a]) r->cave_axis[a] = 1;
         }
-        l->dlo = d[0]; l->dhi = d[1]; l->biome = nodes[i] >> 48 & 0xff;
+        l->lo[D] = d[0]; l->hi[D] = d[1]; l->biome = nodes[i] >> 48 & 0xff;
     }
-    for (int i = 0; i < r->ncave; i++)
-        for (int j = i + 1; j < r->ncave; j++)
+    for (int i = 0; i <= r->ncave; i++)
+        for (int j = 0; j <= r->ncave; j++)
         {
-            const Leaf *a = &r->cave[i], *b = &r->cave[j];
-            int in = a->dlo == b->dlo && a->dhi == b->dhi;
-            for (int k = 0; k < AXES; k++) in &= a->lo[k] < b->hi[k] && b->lo[k] < a->hi[k];
-            r->beats[i][j] = in;
+            Pair *p = &r->pair[i][j];
+            const Leaf *u = i ? &r->cave[i - 1] : NULL, *v = j ? &r->cave[j - 1] : NULL;
+            for (int a = 0; a < AXES; a++)
+            {
+                Side s = { a, u ? u->lo[a] : r->lo[a], u ? u->hi[a] : r->hi[a], v ? v->lo[a] : r->lo[a], v ? v->hi[a] : r->hi[a] };
+                s.from = fmaxf(s.l0, s.l1); s.to = fminf(s.h0, s.h1);
+                if (s.l0 != s.l1 || s.h0 != s.h1) { p->side[p->n++] = s; p->axes |= 1 << a; }
+            }
+            if (!i && j && v->lo[D] < v->hi[D]) p->peak = -25e6f;
+            if (!j && i && u->lo[D] < u->hi[D]) p->peak = 25e6f;
         }
+}
+
+/* ------------------------------------------------------------------------------------------------------- the terrain */
+
+/* the ridges value at a weirdness of 0 is -1, at 2/3 it is 1, at 4/3 -1 again and it can go on down to this */
+#define RIDGES_MIN -8.0
+#define VALLEY_MAX 0.42     /* the highest terrain where the ridges are not over -0.75 */
+
+/* piece i of a spline over the ridges, as the coefficients for powers of the distance from x0 */
+static int ridge_piece(const Spline *sp, double mid, double x0, double c[7])
+{
+    memset(c, 0, 7 * sizeof(double));
+    if (sp->len == 1) { c[0] = ((const FixSpline *)sp)->val; return 0; }
+    int i = 0;
+    while (i < sp->len && sp->loc[i] < mid) i++;
+    if (i == 0 || i == sp->len)
+    {
+        i -= i > 0;
+        int deg = ridge_piece(sp->val[i], mid, x0, c);
+        c[0] += sp->der[i] * (x0 - sp->loc[i]); c[1] += sp->der[i];
+        return deg > 1 ? deg : 1;
+    }
+    /* with k from 0 to 1 between the points it is a (1 - S) + b S + k (1 - k) ((1 - k) m0 - k m1), S = k^2 (3 - 2 k) */
+    double a[7], b[7], w = sp->loc[i] - sp->loc[i - 1], k = (x0 - sp->loc[i - 1]) / w, m0 = sp->der[i - 1] * w, m1 = sp->der[i] * w;
+    int da = ridge_piece(sp->val[i - 1], mid, x0, a), db = ridge_piece(sp->val[i], mid, x0, b), deg = (da > db ? da : db) + 3;
+    /* in powers of d = (x - x0) / w, so k + d instead of k */
+    double S[4] = {k * k * (3 - 2 * k), 6 * k * (1 - k), 3 - 6 * k, -2};
+    double q3 = m0 + m1, q2 = -2 * m0 - m1, q1 = m0;      /* the rest is q1 k + q2 k^2 + q3 k^3 */
+    double Q[4] = {k * (q1 + k * (q2 + k * q3)), q1 + k * (2 * q2 + 3 * k * q3), q2 + 3 * k * q3, q3};
+    for (int n = 0; n < 4; n++)
+    {
+        double p = pow(w, -n);
+        for (int m = 0; m + n < 7; m++) c[m + n] += p * S[n] * (b[m] - a[m]);
+        c[n] += p * Q[n];
+    }
+    for (int m = 0; m < 7; m++) c[m] += a[m];
+    return deg;
+}
+
+static double poly_at(const double *c, int deg, double x)
+{
+    double y = 0;
+    for (int m = deg; m >= 0; m--) y = y * x + c[m];
+    return y;
+}
+
+static int curve_init(Terrain *t, const Spline *sp)
+{
+    enum { STEPS = 32 };
+    Curve *v = &t->curve[t->ncurve];
+    memset(v, 0, sizeof *v);
+    int way = 0;                /* where it went last, 1 is up and -1 down */
+    double last = RIDGES_MIN;   /* the place where that was seen, or further if it has been level since then */
+    for (int i = 0; i <= RIDGES; i++)
+    {
+        double x0 = t->at[i ? i - 1 : 0], x1 = i < RIDGES ? t->at[i] : x0, from = i ? x0 : RIDGES_MIN, c[7], d[6];
+        int deg = ridge_piece(sp, i == 0 ? x0 - 1 : i == RIDGES ? x0 + 1 : (x0 + x1) / 2, x0, c);
+        if (deg > v->deg) v->deg = deg;
+        for (int m = 0; m < 7; m++) v->c[i][m] = c[m];
+        if (i == RIDGES) break;     /* there are no ridges over 1 */
+        for (int m = 0; m < 6; m++) d[m] = (m + 1) * c[m + 1];
+        /* Finds the places where it turns around. If this misses two that are close together it only gets back less
+           than 1e-5 between them, and that is part of the rounding in find_depth */
+        for (int k = 0; k <= STEPS; k++)
+        {
+            double at = from + (x1 - from) * k / STEPS, slope = poly_at(d, 5, at - x0);
+            int now = slope > 1e-6 ? 1 : slope < -1e-6 ? -1 : 0;
+            if (now && way && now != way)
+            {
+                double l = last, r = at;
+                for (int n = 0; n < 40 && l >= from; n++)
+                {
+                    double m = (l + r) / 2;
+                    if (poly_at(d, 5, m - x0) * now > 0) r = m; else l = m;
+                }
+                if (v->turns == 6) { fprintf(stderr, "too many turns in the terrain\n"); exit(1); }
+                v->turn[v->turns][0] = l; v->turn[v->turns++][1] = poly_at(c, 6, (l > from ? l : from) - x0);
+            }
+            if (now) way = now;
+            last = at;
+        }
+        double y = poly_at(c, 6, from - x0), z = poly_at(c, 6, x1 - x0);
+        t->hi = fmaxf(t->hi, y > z ? y : z);
+    }
+    for (int k = 0; k < v->turns; k++) t->hi = fmaxf(t->hi, v->turn[k][1]);
+    for (int i = 0; i < t->ncurve; i++) if (!memcmp(v, &t->curve[i], sizeof *v)) return i;
+    return t->ncurve++;
+}
+
+static void knots_init(Knots *k, const Spline *sp)
+{
+    k->n = sp->len;
+    for (int i = 0; i < PLACES; i++) k->at[i] = i >= k->n ? FAR : sp->len > 1 ? sp->loc[i % 12] : 0;
+}
+
+static int cmp_float(const void *a, const void *b)
+{
+    float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
+}
+
+static void terrain_init(Terrain *t)
+{
+    BiomeNoise *bn = malloc(sizeof *bn);
+    initBiomeNoise(bn, VERSION);
+    t->hi = -FAR;
+    for (int i = 0; i < PLACES; i++) t->at[i] = FAR;
+    const Spline *sp = bn->sp;
+    int bad = sp->typ != SP_CONTINENTALNESS, n = 0;
+    float at[12 * 42];
+    for (int i = 0; i < bn->ss.len; i++)
+        for (int k = 0; bn->ss.stack[i].typ == SP_RIDGES && k < bn->ss.stack[i].len; k++) at[n++] = bn->ss.stack[i].loc[k];
+    qsort(at, n, sizeof(float), cmp_float);
+    for (int i = 0, k = 0; i < n; i++)
+    {
+        if (i && at[i] == at[i - 1]) continue;
+        if (k == RIDGES) { bad = 1; break; }
+        t->at[k++] = at[i];
+    }
+    knots_init(&t->c, sp);
+    for (int i = 0; i < sp->len; i++)
+    {
+        const Spline *e = sp->val[i];
+        bad |= sp->der[i] != 0;
+        t->c.of[i] = i;
+        if (i && e == sp->val[i - 1]) { t->c.of[i] = t->c.of[i - 1]; continue; }
+        knots_init(&t->e[i], e);
+        for (int k = 0; k < e->len; k++) t->e[i].of[k] = curve_init(t, e->len > 1 ? e->val[k] : e);
+        if (e->len == 1) continue;
+        bad |= e->typ != SP_EROSION;
+        for (int k = 0; k < e->len; k++) bad |= e->der[k] != 0 || (e->val[k]->len > 1 && e->val[k]->typ != SP_RIDGES);
+    }
+    if (bad) { fprintf(stderr, "the terrain spline has another form\n"); exit(1); }
+    free(bn);
 }
 
 static void init_rules(void)
 {
+    terrain_init(&RULES.land);
     build_rules(&RULES, btree264_nodes, sizeof(btree264_nodes) / sizeof(uint64_t), btree264_param);
 }
 
@@ -214,18 +260,46 @@ static const int8_t GRAD[16][3] = {
     {0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1}, {1, 1, 0}, {0, -1, 1}, {-1, 1, 0}, {0, -1, -1},
 };
 
-/* the noise at (x, 0, z), or at (z, x, 0) if swap */
-static void octave_init(Octave *o, const PerlinNoise *p, double f, double amp, int swap)
+/* the planes above and below a lattice point for every gradient, for the noise at (x, 0, z), or at (z, x, 0) if swap */
+static void planes(const PerlinNoise *p, double amp, int swap, int *k, float g0[16][4], float g1[16][4])
 {
     double y = swap ? p->c : p->b, i = floor(y), d = y - i, t = d * d * d * (d * (d * 6 - 15) + 10);
     int gx = swap ? 1 : 0, gy = swap ? 2 : 1, gz = swap ? 0 : 2;
-    o->p = p->d; o->f = f; o->k = (int)i & 0xff;
-    o->ox = swap ? p->b : p->a; o->oz = swap ? p->a : p->c;
+    *k = (int)i & 0xff;
     for (int h = 0; h < 16; h++)
     {
         double a = amp * (1 - t), b = amp * t;
-        o->g0[h][0] = a * GRAD[h][gx]; o->g0[h][1] = a * GRAD[h][gz]; o->g0[h][2] = a * GRAD[h][gy] * d; o->g0[h][3] = 0;
-        o->g1[h][0] = b * GRAD[h][gx]; o->g1[h][1] = b * GRAD[h][gz]; o->g1[h][2] = b * GRAD[h][gy] * (d - 1); o->g1[h][3] = 0;
+        g0[h][0] = a * GRAD[h][gx]; g0[h][1] = a * GRAD[h][gz]; g0[h][2] = a * GRAD[h][gy] * d; g0[h][3] = 0;
+        g1[h][0] = b * GRAD[h][gx]; g1[h][1] = b * GRAD[h][gz]; g1[h][2] = b * GRAD[h][gy] * (d - 1); g1[h][3] = 0;
+    }
+}
+
+static void octave_init(Octave *o, const PerlinNoise *p, double f, double amp)
+{
+    planes(p, amp, 0, &o->k, o->g0, o->g1);
+    o->p = p->d; o->f = f; o->ox = p->a; o->oz = p->c; o->amp = amp;
+    for (int i = 0; i < 256 + 32; i++) o->q[i] = (p->d[i & 0xff] & 15) * sizeof o->g0[0];
+}
+
+/* The lattice point x y z has the gradient p[p[p[x] + y] + z]. Without swap the lines go along z, so everything but the
+   last step only depends on the line. With swap they go along the middle one, and the last one is the same everywhere */
+static void shift_init(Shift *o, const PerlinNoise *p, double f, double amp, int swap)
+{
+    int k, across = swap ? 1 : 0;
+    float g[2][16][4];
+    planes(p, amp, swap, &k, g[0], g[1]);
+    o->f = f; o->line = p->a; o->run = swap ? p->b : p->c;
+    for (int i = 0; i < 256; i++)
+    {
+        uint8_t a = p->d[i] + k;
+        o->at[0][i] = swap ? p->d[i] : p->d[a]; o->at[1][i] = swap ? p->d[i] : p->d[a + 1];
+    }
+    for (int i = 0; i < 256 + 8; i++)
+    {
+        uint8_t a = p->d[i & 0xff] + k;
+        const float *u = g[0][(swap ? p->d[a] : p->d[i & 0xff]) & 15], *v = g[1][(swap ? p->d[a + 1] : p->d[i & 0xff]) & 15];
+        const int at[3] = {!across, across, 2};
+        for (int c = 0; c < 3; c++) { o->t[0][c][i] = u[at[c]]; o->t[1][c][i] = v[at[c]]; }
     }
 }
 
@@ -241,21 +315,47 @@ void world_init(World *w, uint64_t seed, int lb)
         {
             const PerlinNoise *p = &(i & 1 ? &n->octB : &n->octA)->octaves[i >> 1];
             double f = p->lacunarity * (i & 1 ? 337.0 / 331.0 : 1), amp = p->amplitude * n->amplitude;
-            if (a < AXES) octave_init(&w->oct[a][i], p, f, amp * 10000, 0);
-            else { octave_init(&w->shx[i], p, f, amp * 4, 0); octave_init(&w->shz[i], p, f, amp * 4, 1); }
+            if (a < AXES) octave_init(&w->oct[a][i], p, f, amp * 10000);
+            else { shift_init(&w->shx[i], p, f, amp * 4, 0); shift_init(&w->shz[i], p, f, amp * 4, 1); }
         }
-        if (a < AXES) w->noct[a] = 2 * n->octA.octcnt;
-    }
-    w->rest = 0;
-    for (int a = 0; a < AXES; a++)
-    {
-        const DoublePerlinNoise *n = &w->bn.climate[NP[a]];
-        w->max[a] = 1;
-        for (int i = 0; i < n->octA.octcnt; i++)
+        if (a == AXES) break;
+        int cnt = w->noct[a] = 2 * n->octA.octcnt;
+        w->rest[a][cnt] = 0;
+        for (int i = cnt - 2; i >= 0; i -= 2)
+            w->rest[a][i] = w->rest[a][i + 1] = w->rest[a][i + 2] + 2 * PERLIN_MAX * 10000 * n->octA.octaves[i >> 1].amplitude * n->amplitude;
+        /* Rounding. An operation in single precision changes its result by at most u times that. What the calculations in
+           cubiomes and in tile.c add up to is at most (all to first order, and with some room for the rest):
+
+           near: between a value from cubiomes and the sum of all its octaves in tile.c, for amplitudes with a sum of sum
+           - the noises: GAME_OFF u and OURS_OFF u of the amplitude, and 3 u for the amplitude and the products in cubiomes
+           - adding up n of them, in both: every sum is at most PERLIN_MAX * sum, so 2.1 n u of that
+           - the place, that is a number of lattice cells from the first lattice point of the block's surroundings: a cell
+             is at most 3.5 + 9.7 cells from the middle of its block, so that is at most 26.4 f + 1. This has gone through
+             3 products and sums of a part up to 13.2 f, one of 13.2 f + 1, and the last one of all: less than 80 f + 2,
+             and another 4 for the doubles before that and for the place in cubiomes (for coordinates up to 2^31).
+             That counts SLOPE_MAX times in both directions, so 46 sum + 601 slope, where slope is the sum of f times amplitude
+           - the shift: it is calculated in the same way, both times, so for shift cells at most that is 98 + 28 + 2 * 6.2
+             for its six noises and 7.5 * 3 for the places on its lattice, 161 in all. It moves the place in both
+             directions, 2 * 3.751 * 161 = 1208 times slope and shift
+           - comparing it: 4 for adding an error to it and similar things
+           slack: the same for polynomials, with the rounding in those for the octaves that are in them */
+        const double u = 1 / 16777216.;
+        double sum = 0, slope = 0, shift = 0, upto[20] = {0};
+        for (int i = 0; i < cnt; i++) { sum += w->oct[a][i].amp; slope += w->oct[a][i].amp * w->oct[a][i].f; upto[i + 1] = sum; }
+        for (int i = 0; i < 2 * w->bn.climate[NP_SHIFT].octA.octcnt; i++) shift += 4 * w->bn.climate[NP_SHIFT].amplitude * w->bn.climate[NP_SHIFT].octA.octaves[i >> 1].amplitude;
+        w->near[a] = u * (sum * (GAME_OFF + OURS_OFF + 3 + 46 + 4 + 2.1 * cnt) + slope * (601 + 1220 * shift));
+        for (int k = 0; k < 3; k++)
         {
-            float m = 2 * PERLIN_MAX * 10000 * n->octA.octaves[i].amplitude * n->amplitude;
-            w->max[a] += m;
-            if (a == C && i >= COARSE) w->rest += m;
+            Fit *q = &w->fit[k][a];
+            q->coarse = q->end = 0; q->h = 8;
+            for (int i = 0; i < cnt; i += 2)
+            {   /* the length of a lattice cell decides whether it is good enough, and how far apart the nodes can be */
+                double f = n->octA.octaves[i >> 1].lacunarity * (1 << 2 * k);
+                if (f < 1 / 62.) { q->coarse = i + 2; if (f > 1 / 125.) q->h = 4; }
+                if (f < 1 / 15.5) q->end = i + 2;
+            }
+            q->slack[0] = w->near[a] + u * upto[q->coarse] * (q->h == 8 ? FIT_OFF_8 : FIT_OFF_4);
+            q->slack[1] = q->slack[0] + u * (upto[q->end] - upto[q->coarse]) * FIT_OFF_FINE;
         }
     }
 }
@@ -270,250 +370,6 @@ int block_biome(const World *w, int x, int y, int z)
     int x4, y4, z4;
     voronoiAccess3D(w->sha, x, y, z, &x4, &y4, &z4);
     return cell_biome(w, x4, y4, z4);
-}
-
-struct Scratch
-{
-    vf u[VN], v[VN], val[AXES][VN], far[VN];
-    vi idx[VN], amb[VN];
-    float nodes[NODES * NODES][4] __attribute__((aligned(16)));
-    uint8_t st[TAREA];
-    short live[VN], some[VN], more[VN], all[VN];
-    uint8_t done[VN];
-    void *mem;
-};
-
-Scratch *scratch_new(void)
-{
-    char *m = malloc(sizeof(Scratch) + 64);
-    Scratch *s = (Scratch *)(((uintptr_t)m + 63) & ~(uintptr_t)63);
-    s->mem = m;
-    return s;
-}
-
-void scratch_free(Scratch *s) { free(s->mem); }
-
-/* adds an octave at every point of a regular grid, X and Z are the columns' and rows' positions */
-static void add_grid(const Octave *o, int swap, const double *X, const double *Z, vf *val)
-{
-    int32_t s0[TILE] __attribute__((aligned(32))), s1[TILE] __attribute__((aligned(32))), at[2 * TILE], n = 0;
-    float dxs[TILE] __attribute__((aligned(32)));
-    vf dx[VROW], sx[VROW], P[2][VROW], Q[2][VROW];
-    float nd[2 * TILE][4] __attribute__((aligned(16)));
-    uint8_t lo[2 * TILE], hi[2 * TILE];
-    const uint8_t *p = o->p;
-
-    for (int i = 0; i < TILE; i++)
-    {
-        double x = X[i] * o->f + o->ox, fx = floor(x);
-        int ix = (int)fx;
-        dxs[i] = (float)(x - fx);
-        if (!n || at[n - 1] < ix) at[n++] = ix;
-        s0[i] = at[n - 1] == ix ? n - 1 : n - 2;
-        if (at[n - 1] < ix + 1) at[n++] = ix + 1;
-        s1[i] = s0[i] + 1;
-    }
-    memcpy(dx, dxs, sizeof dx);
-    for (int i = 0; i < VROW; i++) sx[i] = fade(dx[i]);
-    if (!swap)
-        for (int i = 0; i < n; i++)
-        {
-            uint8_t a = p[at[i] & 0xff] + o->k;
-            lo[i] = p[a]; hi[i] = p[a + 1];
-        }
-
-    int have[2] = {INT32_MIN, INT32_MIN};
-    for (int j = 0; j < TILE; j++)
-    {
-        double z = Z[j] * o->f + o->oz, fz = floor(z);
-        int iz = (int)fz;
-        float dz = (float)(z - fz);
-        for (int k = 0; k < 2; k++)
-        {
-            int l = iz + k, s = l & 1;
-            if (have[s] == l) continue;
-            have[s] = l;
-            uint8_t q = p[l & 0xff];
-            for (int i = 0; i < n; i++)
-            {
-                uint8_t h0, h1;
-                if (swap) { uint8_t b = p[(uint8_t)(q + at[i])] + o->k; h0 = p[b]; h1 = p[b + 1]; }
-                else { h0 = p[(uint8_t)(lo[i] + l)]; h1 = p[(uint8_t)(hi[i] + l)]; }
-                const float *a = o->g0[h0 & 15], *b = o->g1[h1 & 15];
-                for (int c = 0; c < 4; c++) nd[i][c] = a[c] + b[c];
-            }
-            for (int i = 0; i < VROW; i++)
-            {
-                vf a[3], b[3];
-                get_planes(nd, s0 + i * VL, a);
-                get_planes(nd, s1 + i * VL, b);
-                P[s][i] = vlerp(sx[i], a[0] * dx[i] + a[2], b[0] * (dx[i] - 1.0f) + b[2]);
-                Q[s][i] = vlerp(sx[i], a[1], b[1]);
-            }
-        }
-        int s = iz & 1;
-        vf vz = SPLAT(dz), tz = fade(vz);
-        for (int i = 0; i < VROW; i++)
-            val[j * VROW + i] += vlerp(tz, P[s][i] + vz * Q[s][i], P[!s][i] + (vz - 1.0f) * Q[!s][i]);
-    }
-}
-
-/* adds an octave at the shifted cells of a tile, for the vectors in the list */
-static void add_shifted(const Octave *o, Scratch *s, int cx, int cz, const short *list, int n, vf *val)
-{
-    float (*nd)[4] = s->nodes;
-    const uint8_t *p = o->p;
-    double bx = ((double)cx - PAD) * o->f + o->ox, bz = ((double)cz - PAD) * o->f + o->oz;
-    double gx = floor(bx), gz = floor(bz);
-    float fx = (float)(bx - gx), fz = (float)(bz - gz), f = (float)o->f;
-    int w = (int)(fx + (TILE + 2 * PAD) * f) + 2, h = (int)(fz + (TILE + 2 * PAD) * f) + 2, x0 = (int)gx, z0 = (int)gz;
-    uint8_t lo[NODES], hi[NODES];
-    for (int i = 0; i < w; i++)
-    {
-        uint8_t a = p[(x0 + i) & 0xff] + o->k;
-        lo[i] = p[a]; hi[i] = p[a + 1];
-    }
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++)
-        {
-            const float *a = o->g0[p[(uint8_t)(lo[i] + z0 + j)] & 15], *b = o->g1[p[(uint8_t)(hi[i] + z0 + j)] & 15];
-            for (int c = 0; c < 4; c++) nd[j * w + i][c] = a[c] + b[c];
-        }
-
-    vf g[4][3] = {{{0}}};
-    int at = -1;
-    for (int k = 0; k < n; k++)
-    {
-        int i = list[k];
-        vf x = fx + s->u[i] * f, z = fz + s->v[i] * f;
-        vi ix = __builtin_convertvector(x, vi), iz = __builtin_convertvector(z, vi), q = iz * w + ix;
-        x -= __builtin_convertvector(ix, vf); z -= __builtin_convertvector(iz, vf);
-        int32_t c[VL] __attribute__((aligned(VL * 4)));
-        memcpy(c, &q, sizeof c);
-        if (any(q != c[0]))
-        {
-            get_planes(nd, c, g[0]);
-            get_planes(nd + 1, c, g[1]);
-            get_planes(nd + w, c, g[2]);
-            get_planes(nd + w + 1, c, g[3]);
-            at = -1;
-        }
-        else if (at != c[0])
-        {
-            at = c[0];
-            for (int a = 0; a < 3; a++)
-            {
-                g[0][a] = SPLAT(nd[at][a]); g[1][a] = SPLAT(nd[at + 1][a]);
-                g[2][a] = SPLAT(nd[at + w][a]); g[3][a] = SPLAT(nd[at + w + 1][a]);
-            }
-        }
-        vf x1 = x - 1.0f, z1 = z - 1.0f, a = fade(x), b = fade(z);
-        val[i] += vlerp(b,
-            vlerp(a, g[0][0] * x + g[0][1] * z + g[0][2], g[1][0] * x1 + g[1][1] * z + g[1][2]),
-            vlerp(a, g[2][0] * x + g[2][1] * z1 + g[2][2], g[3][0] * x1 + g[3][1] * z1 + g[3][2]));
-    }
-}
-
-/* the tile being worked on: shifted cells, or a regular grid without the shift for the small scale maps */
-typedef struct
-{
-    const World *w;
-    Scratch *s;
-    int x0, z0, grid;
-    double X[TILE], Z[TILE];
-} Tile;
-
-static void add_octaves(const Tile *t, int axis, int from, int to, const short *list, int n)
-{
-    vf *val = t->s->val[axis];
-    if (from == 0) for (int k = 0; k < n; k++) val[list[k]] = (vf){0};
-    if (!t->grid)
-    {
-        for (int i = from; i < to; i++) add_shifted(&t->w->oct[axis][i], t->s, t->x0, t->z0, list, n, val);
-        return;
-    }
-    vf *sum = t->s->u;
-    memset(sum, 0, sizeof t->s->u);
-    for (int i = from; i < to; i++) add_grid(&t->w->oct[axis][i], 0, t->X, t->Z, sum);
-    for (int k = 0; k < n; k++) val[list[k]] += sum[list[k]];
-}
-
-static void tile_start(Tile *t, const World *w, Scratch *s, int x0, int z0)
-{
-    t->w = w; t->s = s; t->x0 = x0; t->z0 = z0; t->grid = 0;
-    for (int i = 0; i < TILE; i++) { t->X[i] = (double)x0 + i; t->Z[i] = (double)z0 + i; }
-    float col[TILE] __attribute__((aligned(32)));
-    vf c[VROW];
-    for (int i = 0; i < TILE; i++) col[i] = i + PAD;
-    memcpy(c, col, sizeof c);
-    for (int i = 0; i < VN; i++) { s->u[i] = c[i % VROW]; s->v[i] = SPLAT((float)(i / VROW + PAD)); }
-    for (int i = 0; i < 6; i++)
-    {
-        add_grid(&w->shx[i], 0, t->X, t->Z, s->u);
-        add_grid(&w->shz[i], 1, t->X, t->Z, s->v);
-    }
-}
-
-/* the terrain spline, once for every different part of it the cells are in */
-static vf spline(const Spline *sp, const vf *val, vi mask)
-{
-    if (sp->len == 1) return SPLAT(((const FixSpline *)sp)->val);
-    vf f = val[sp->typ], r = {0};
-    vi seg = {0};
-    for (int i = 0; i < sp->len; i++) seg -= f > sp->loc[i];
-    while (any(mask))
-    {
-        int l = __builtin_ctz(bits(mask)), i = seg[l];
-        vi in = mask & (seg == i);
-        vf v;
-        if (i == 0 || i == sp->len)
-        {
-            int j = i ? i - 1 : 0;
-            v = spline(sp->val[j], val, in);
-            if (sp->der[j] != 0) v += sp->der[j] * (f - sp->loc[j]);
-        }
-        else
-        {
-            float d = sp->loc[i] - sp->loc[i - 1];
-            vf a = spline(sp->val[i - 1], val, in), b = sp->val[i] == sp->val[i - 1] ? a : spline(sp->val[i], val, in);
-            vf k = (f - sp->loc[i - 1]) * (1 / d), dv = b - a;
-            v = a + k * dv;
-            if (sp->der[i - 1] != 0 || sp->der[i] != 0 || sp->val[i] != sp->val[i - 1])
-                v += k * (1.0f - k) * vlerp(k, sp->der[i - 1] * d - dv, dv - sp->der[i] * d);
-        }
-        r = blend(in, v, r);
-        mask &= ~in;
-    }
-    return r;
-}
-
-static inline vf cell_depth(const Tile *t, const Target *g, int i)
-{
-    const vf *val[AXES];
-    for (int a = 0; a < AXES; a++) val[a] = &t->s->val[a][i];
-    vf w = *val[W] * 1e-4f, c[4] = {*val[C] * 1e-4f, *val[E] * 1e-4f, (vabs(vabs(w) - 0.6666667f) - 0.33333334f) * -3.0f, w};
-    return g->d0 + 10000.0f * spline(t->w->bn.sp, c, (vi){0} - 1);
-}
-
-/* the least and the most the spline can be */
-static void spline_range(const Spline *sp, float *lo, float *hi)
-{
-    if (sp->len == 1) { *lo = *hi = ((const FixSpline *)sp)->val; return; }
-    float a[12], b[12];
-    *lo = 1e9f; *hi = -1e9f;
-    for (int i = 0; i < sp->len; i++)
-    {
-        spline_range(sp->val[i], &a[i], &b[i]);
-        /* only splines over the ridges value go on past their ends, and that is between -6 and 1 */
-        float x = i == 0 ? -6 : i == sp->len - 1 ? 1 : sp->loc[i];
-        float past = sp->der[i] * (x - sp->loc[i]);
-        *lo = fminf(*lo, fminf(a[i], a[i] + past)); *hi = fmaxf(*hi, fmaxf(b[i], b[i] + past));
-        if (!i) continue;
-        if (sp->der[i - 1] == 0 && sp->der[i] == 0) continue;       /* it stays between the two */
-        float d = sp->loc[i] - sp->loc[i - 1], up = b[i] - a[i - 1], down = a[i] - b[i - 1], p = sp->der[i - 1] * d, q = -sp->der[i] * d;
-        *hi = fmaxf(*hi, fmaxf(b[i], b[i - 1]) + 0.25f * fmaxf(0, fmaxf(p - down, q + up)));
-        *lo = fminf(*lo, fminf(a[i], a[i - 1]) + 0.25f * fminf(0, fminf(p - up, q + down)));
-    }
 }
 
 /* ------------------------------------------------------------------------------------------------------- the target */
@@ -537,96 +393,68 @@ static const uint8_t BRIDGE[256] = {
     [snowy_slopes] = 1,
 };
 
-static inline int crosses(const Target *t, int b)
+static inline int crosses(const Plan *p, int b)
 {
-    return t->bridge && (b == t->cross[0] || b == t->cross[1] || b == t->cross[2] || b == t->cross[3]);
+    return p->bridge && (b == p->cross[0] || b == p->cross[1] || b == p->cross[2] || b == p->cross[3]);
 }
 
-void target_init(Target *t, const World *world, int biome, int y)
+static void plan_init(Plan *p, int biome)
 {
-    pthread_once(&rules_once, init_rules);
     const Rules *r = &RULES;
-    memset(t, 0, sizeof *t);
-    t->r = r; t->biome = biome; t->y = y; t->map = biome < 0; t->leaf = -1;
-    t->bridge = biome >= 0 && BRIDGE[biome];
+    p->biome = biome; p->leaf = -1;
+    p->bridge = biome >= 0 && BRIDGE[biome];
     /* grove/snowy slopes generate these instead of rivers */
-    t->cross[0] = t->cross[2] = river; t->cross[1] = t->cross[3] = frozen_river;
-    if (biome == grove) { t->cross[2] = snowy_taiga; t->cross[3] = taiga; }
-    if (biome == snowy_slopes) { t->cross[2] = snowy_plains; t->cross[3] = ice_spikes; }
-    if (biome < 0) t->cross[0] = t->cross[1] = t->cross[2] = t->cross[3] = -1;
+    p->cross[0] = p->cross[2] = river; p->cross[1] = p->cross[3] = frozen_river;
+    if (biome == grove) { p->cross[2] = snowy_taiga; p->cross[3] = taiga; }
+    if (biome == snowy_slopes) { p->cross[2] = snowy_plains; p->cross[3] = ice_spikes; }
+    for (int i = 0; i < r->ncave; i++) if (r->cave[i].biome == biome) p->leaf = i;
+    if (p->leaf >= 0) return;
 
-    /* a depth of 0 or less is always the surface: the caves' ranges start at 0.2 */
-    float lo, hi, by = fminf(320, fmaxf(-64, y * 4.0f));
-    spline_range(world->bn.sp, &lo, &hi);
-    t->d0 = 10000 * (0.49625f - by / 128);
-    t->depth = t->d0 + 10000 * hi > -NEAR;
-    for (int i = 0; i < r->ncave; i++) if (r->cave[i].biome == biome) t->leaf = i;
-    if (t->leaf >= 0)
-    {   /* the most a cave biome can be ahead of the surface by its depth, and by reaching further in weirdness */
-        const Leaf *l = &r->cave[t->leaf];
-        for (float d = t->d0 + 10000 * lo - 100; d < t->d0 + 10000 * hi + 200; d += 20)
-        {
-            float s = fminf(fabsf(d), fabsf(d - 10000)) + 20, c = fmaxf(0, fmaxf(l->dlo - d, d - l->dhi) - 20);
-            t->adv = fmaxf(t->adv, s * s - c * c);
-        }
-        for (int a = 0; a < AXES; a++)
-            for (int k = 0; k < 2; k++)
-            {
-                float far = world->max[a], s = k ? far - r->hi[a] : r->lo[a] + far, c = k ? far - l->hi[a] : l->lo[a] + far;
-                if (c < s) t->adv += s * s - c * c;
-            }
-        return;
-    }
-
-    /* what every combination of bands is: a biome for a map, or 2 for the biome, 1 for a cell it bridges, 0 for the rest */
+    /* what every combination of bands is */
     int n[AXES], total = 1;
     for (int a = 0; a < AXES; a++) total *= n[a] = r->ne[a] + 1;
-    int low = 0, zero = 0, high = 0;
-    for (int k = 0; k < r->ne[W]; k++) { low += r->e[W][k] < -500; zero += r->e[W][k] < 0; high += r->e[W][k] <= 500; }
+    int low = 0, zero = 0, high = 0;            /* the bands of the weirdnesses -501, -1 and 501 */
+    for (int k = 0; k < r->ne[W]; k++) { low += r->e[W][k] <= -501; zero += r->e[W][k] <= -1; high += r->e[W][k] <= 501; }
     uint8_t *st = malloc(total);
-    int need[AXES][16] = {{0}};
-    float mass[AXES] = {0};
+    int step[AXES] = {[C] = 1, [W] = n[C]}, need[AXES][16] = {{0}};
+    step[E] = step[W] * n[W]; step[H] = step[E] * n[E]; step[T] = step[H] * n[H];
     for (int i = 0; i < total; i++)
     {
         int b = r->lut[i], k = i / n[C] % n[W];
-        st[i] = t->map ? b : b == biome ? 2 : 0;
-        if (crosses(t, b) && k > low && k < high)
-            if (r->lut[i + ((k <= zero ? low : high) - k) * n[C]] == biome) st[i] = 1;
+        st[i] = biome < 0 ? b : b == biome ? 2 : 0;
+        /* a river from -500 to 500, that would be the biome at a weirdness of 501 or -501 */
+        if (crosses(p, b) && k > low && k < high && r->lut[i + ((k <= zero ? low : high) - k) * n[C]] == biome) st[i] = 1;
     }
-    /* keep the edges that change something */
-    int step[AXES] = {[C] = 1, [W] = n[C]};
-    step[E] = step[W] * n[W]; step[H] = step[E] * n[E]; step[T] = step[H] * n[H];
-    uint8_t has[AXES][16] = {{0}};
-    for (int i = 0; i < total; i++)
-        for (int a = 0; a < AXES; a++)
-        {
-            int k = i / step[a] % n[a];
-            if (k && st[i] != st[i - step[a]]) need[a][k - 1] = 1;
-            if (st[i]) has[a][k] = 1;
-        }
-    /* and take the values that rule out the most for their price first, continentalness last */
+    /* keep the edges that change something, and take the values that rule out the most for their price first */
     float price[AXES];
     for (int a = 0; a < AXES; a++)
     {
+        float mass = 0;
         for (int k = 0; k < n[a]; k++)
-            if (has[a][k])
-            {
-                float x0 = k ? r->e[a][k - 1] : -1e9f, x1 = k < r->ne[a] ? r->e[a][k] : 1e9f;
-                mass[a] += 0.5f * (erff(x1 / 4700) - erff(x0 / 4700));
-            }
-        price[a] = AMOUNT[a] / fmaxf(1e-6f, 1 - mass[a]);
-        for (int k = 0; k < r->ne[a]; k++) if (need[a][k]) t->e[a][t->ne[a]++] = r->e[a][k];
+        {
+            int has = 0;
+            for (int i = 0; i < total; i += step[a] * n[a])
+                for (int j = i + k * step[a], m = j + step[a]; j < m; j++)
+                {
+                    has |= st[j];
+                    if (k && st[j] != st[j - step[a]]) need[a][k - 1] = 1;
+                }
+            float x0 = k ? r->e[a][k - 1] : -1e9f, x1 = k < r->ne[a] ? r->e[a][k] : 1e9f;
+            if (has) mass += 0.5f * (erff(x1 / 4700) - erff(x0 / 4700));
+        }
+        price[a] = AMOUNT[a] / fmaxf(1e-6f, 1 - mass);
+        for (int k = 0; k < r->ne[a]; k++) if (need[a][k]) p->e[a][p->ne[a]++] = r->e[a][k];
     }
     for (int a = 0; a < AXES; a++)
     {
-        if (a == C || !t->ne[a]) continue;
-        int i = t->n++;
-        while (i && price[t->ax[i - 1]] > price[a]) { t->ax[i] = t->ax[i - 1]; i--; }
-        t->ax[i] = a;
+        if (a == C || !p->ne[a]) continue;
+        int i = p->n++;
+        while (i && price[p->ax[i - 1]] > price[a]) { p->ax[i] = p->ax[i - 1]; i--; }
+        p->ax[i] = a;
     }
 
     int rows = 1, pos[AXES] = {0}, first[AXES][16];
-    for (int i = 0; i < t->n; i++) rows *= t->ne[t->ax[i]] + 1;
+    for (int i = 0; i < p->n; i++) rows *= p->ne[p->ax[i]] + 1;
     if (rows > BANDS || r->ne[C] > 7) { fprintf(stderr, "too many climate ranges, raise BANDS\n"); exit(1); }
     for (int a = 0; a < AXES; a++)
     {
@@ -634,36 +462,114 @@ void target_init(Target *t, const World *world, int biome, int y)
         first[a][m++] = 0;
         for (int k = 0; k < r->ne[a]; k++) if (need[a][k]) first[a][m++] = k + 1;
     }
+    uint8_t same[4][BANDS];
+    memset(same, 0, sizeof same);
     for (int i = 0; i < rows; i++)
     {
-        int q = i;
-        for (int k = t->n - 1; k >= 0; k--) { pos[t->ax[k]] = q % (t->ne[t->ax[k]] + 1); q /= t->ne[t->ax[k]] + 1; }
-        int base = 0, vary = 0;
+        for (int k = p->n - 1, q = i; k >= 0; k--) { pos[p->ax[k]] = q % (p->ne[p->ax[k]] + 1); q /= p->ne[p->ax[k]] + 1; }
+        int base = 0;
         for (int a = 0; a < AXES; a++) if (a != C) base += first[a][pos[a]] * step[a];
-        for (int k = 0; k <= t->ne[C]; k++)
+        for (int k = 0; k <= p->ne[C]; k++)
         {
             uint8_t v = st[base + first[C][k]];
-            t->row[i] |= (uint64_t)v << (8 * k);
-            if (v) for (int s = 0, m = rows; s < t->n && s < 3; s++) { m /= t->ne[t->ax[s]] + 1; t->alive[s][i / m] = 1; }
-            if (k && v != (uint8_t)t->row[i]) vary = 1;
+            p->row[i] |= (uint64_t)v << (8 * k);
+            for (int s = 0, m = rows; s < p->n; s++)
+            {
+                m /= p->ne[p->ax[s]] + 1;
+                if (!same[s][i / m]) { same[s][i / m] = 1; p->known[s][i / m] = v; }
+                else if (p->known[s][i / m] != v) p->known[s][i / m] = 255;
+            }
         }
-        t->kind[i] = vary ? 255 : (uint8_t)t->row[i];
     }
     free(st);
+    /* tile.c compares the numbers before they are rounded towards 0, so these are the lowest that are at an edge after it */
+    for (int a = 0; a < AXES; a++)
+        for (int k = 0; k < p->ne[a]; k++) if (p->e[a][k] <= 0) p->e[a][k] = nextafterf(p->e[a][k] - 1, 1);
+}
+
+/* the plans don't depend on the world, so every biome needs only one */
+static const Plan *plan_for(int biome)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static Plan *plans[257];
+    pthread_mutex_lock(&lock);
+    Plan **p = &plans[biome + 1];
+    if (!*p) { *p = calloc(1, sizeof(Plan)); plan_init(*p, biome); }
+    pthread_mutex_unlock(&lock);
+    return *p;
+}
+
+void target_init(Target *t, const World *w, int biome, int y)
+{
+    pthread_once(&rules_once, init_rules);
+    t->p = plan_for(biome); t->biome = biome; t->y = y;
+    t->d0 = 10000 * (0.49625f - fminf(320, fmaxf(-64, y * 4.0f)) / 128);
+    /* Without caves: when no depth is over 0. All caves are at depths from 2000 on and the surface is at 0, so there at
+       least 2000^2 speaks for the surface, and 4000 more for every number under 0. The caves' other ranges are inside of
+       the surface's, only two of them reach 1000 further in weirdness. At 10000 + e that is worth at most
+       e^2 - (e - 1000)^2 = 2000 e - 10^6, so it takes a weirdness over 12500 (1.25) even at depth 0. The ridges are under
+       -0.75 there and the terrain is under VALLEY_MAX, so at the heights where this is used (y from 256 on, d0 is
+       -15037 at most) the depth is under -10000 and it would take over 32500, but weirdness never gets over 23100 */
+    t->depth = t->d0 + 10000 * RULES.land.hi > -2 || t->d0 + 10000 * VALLEY_MAX > -10000;
 }
 
 /* ---------------------------------------------------------------------------------------------------- cell by cell */
 
-static int exact_state(const World *w, const Target *t, int x, int z)
+/* the same as climateToBiome, but it only searches the tree when two biomes are equally near */
+static int closest(const int64_t np[6], int depth)
+{
+    const Rules *r = &RULES;
+    int band[AXES];
+    int64_t best = 0;
+    for (int a = 0; a < AXES; a++)
+    {
+        band[a] = 0;
+        for (int k = 0; k < r->ne[a]; k++) band[a] += np[NP[a]] >= r->e[a][k];
+    }
+    int biome = r->lut[lut_index(r, band[T], band[H], band[E], band[W], band[C])], same = 0;
+    if (!depth) return biome;
+    for (int k = -1; k < r->ncave; k++)
+    {
+        int64_t sum = 0, d = np[NP_DEPTH];
+        for (int a = 0; a <= AXES; a++)
+        {
+            int64_t v = a < AXES ? np[NP[a]] : d, lo, hi;
+            if (a < AXES) { lo = k < 0 ? r->lo[a] : r->cave[k].lo[a]; hi = k < 0 ? r->hi[a] : r->cave[k].hi[a]; }
+            else if (k < 0) lo = hi = d < 5000 ? 0 : 10000;
+            else { lo = r->cave[k].lo[D]; hi = r->cave[k].hi[D]; }
+            int64_t o = v < lo ? lo - v : v >= hi ? v - hi + 1 : 0;
+            sum += o * o;
+        }
+        if (k < 0 || sum < best) { best = sum; same = 0; if (k >= 0) biome = r->cave[k].biome; }
+        else if (sum == best) same = 1;
+    }
+    return same ? climateToBiome(VERSION, (const uint64_t *)np, NULL) : biome;
+}
+
+int exact_state(const World *w, const Target *t, int x, int z)
 {
     int64_t np[6];
-    sampleBiomeNoise(&w->bn, np, x, t->y, z, NULL, SAMPLE_NO_BIOME);
-    int b = climateToBiome(VERSION, (const uint64_t *)np, NULL);
+    sampleBiomeNoise(&w->bn, np, x, t->y, z, NULL, SAMPLE_NO_BIOME | (t->depth ? 0 : SAMPLE_NO_DEPTH));
+    int b = closest(np, t->depth);
     if (b == t->biome) return 2;
     /* rivers generate where weirdness is within 0.05 of 0, this decides what would generate if the river didn't exist */
-    if (!crosses(t, b) || np[5] > 500 || np[5] < -500) return 0;
+    if (!crosses(t->p, b) || np[5] > 500 || np[5] < -500) return 0;
     np[5] = np[5] >= 0 ? 501 : -501;
-    return climateToBiome(VERSION, (const uint64_t *)np, NULL) == t->biome;
+    return closest(np, t->depth) == t->biome;
+}
+
+float exact_value(const World *w, int axis, int x, int z, int step)
+{
+    return sampleClimateOne264(&w->bn, NP[axis], x, z, step > 1 ? SAMPLE_NO_SHIFT : 0);
+}
+
+/* The biome of one pixel of a map, looked up alone like the cells that are counted. (genBiomes in cubiomes keeps the last
+   biome at scales over 1:4, so there the pixel before decides when two biomes are exactly equally near) */
+int exact_pixel(const World *w, const Target *t, int x, int z, int step)
+{
+    int64_t np[6];
+    sampleBiomeNoise(&w->bn, np, x, t->y, z, NULL, SAMPLE_NO_BIOME | (t->depth ? 0 : SAMPLE_NO_DEPTH) | (step > 1 ? SAMPLE_NO_SHIFT : 0));
+    return closest(np, t->depth);
 }
 
 void tile_patch_exact(const World *w, const Target *t, int tx, int tz, uint64_t count[TILE], uint64_t pass[TILE])
@@ -680,308 +586,32 @@ void tile_patch_exact(const World *w, const Target *t, int tx, int tz, uint64_t 
     }
 }
 
-/* The biome of one pixel of a map, looked up alone like the cells that are counted. (genBiomes in cubiomes keeps the last
-   biome at scales over 1:4, so there the pixel before decides when two biomes are exactly equally near) */
-static int exact_pixel(const Tile *t, const Target *g, int step, int i)
+/* --------------------------------------------------------------------------------- the right code for the processor */
+
+#if defined(__x86_64__) || defined(__i386__)
+extern const Kernel KERNEL_AVX2;
+#endif
+extern const Kernel KERNEL_ANY;
+
+static const Kernel *kernel(void)
 {
-    return sampleBiomeNoise(&t->w->bn, NULL, (int)t->X[i & TMASK], g->y, (int)t->Z[i >> TBITS], NULL, step > 1 ? SAMPLE_NO_SHIFT : 0);
+#if defined(__x86_64__) || defined(__i386__)
+    if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("bmi")) return &KERNEL_AVX2;
+#endif
+    return &KERNEL_ANY;
 }
 
-/* ---------------------------------------------------------------------------------------------------- tile by tile */
+Scratch *scratch_new(void) { return kernel()->scratch_new(); }
+void scratch_free(Scratch *s) { kernel()->scratch_free(s); }
 
-/* which range of one value the cells are in, and which cells are too close to an edge to tell */
-static inline vi band(vf x, const float *e, int n, vi *amb)
+void tile_start(const World *w, const Target *t, Scratch *s, int tx, int tz) { kernel()->tile_start(w, t, s, tx, tz); }
+
+uint64_t tile_blocks(Scratch *s, uint64_t blocks, uint64_t count[TILE], uint64_t pass[TILE])
 {
-    vi b = {0}, a = {0};
-    for (int k = 0; k < n; k++)
-    {
-        b -= x >= e[k];
-        a |= vabs(x - e[k]) < NEAR;
-    }
-    *amb |= a;
-    return b;
+    return kernel()->tile_blocks(s, blocks, count, pass);
 }
 
-static inline vf outside(vf x, float lo, float hi) { return vmax(vmax(x - hi, lo - x), (vf){0}); }
-
-/* Below the surface the closest biome wins: the surface biome at depth 0 or 1, or one of the caves. who is a cave or -1
-   for the surface. Returns the cells it wins, and in amb those that are too close to tell */
-static vi contest(const Tile *t, const Target *g, int who, vf d, const vf *weird, int i, vi *amb)
+void tile_biomes(const World *w, const Target *t, Scratch *s, int x0, int z0, int step, uint8_t out[TAREA])
 {
-    const Rules *r = g->r;
-    const float slack = 6.0f;                       /* twice what a distance can be off by: 2 units for the ends of the ranges, 1 for the error */
-    vf D[9], S[9];                                  /* the distance squared, and the sum of its parts */
-    vf s = vmin(vabs(d), vabs(d - 10000.0f));
-    D[0] = s * s; S[0] = s;
-    for (int k = 0; k < r->ncave; k++)
-    {
-        s = outside(d, r->cave[k].dlo, r->cave[k].dhi);
-        D[k + 1] = s * s; S[k + 1] = s;
-    }
-    for (int a = 0; a < AXES; a++)
-    {
-        if (!r->cave_axis[a]) continue;
-        vf x = a == W ? *weird : t->s->val[a][i];
-        s = outside(x, r->lo[a], r->hi[a]);
-        D[0] += s * s; S[0] += s;
-        for (int k = 0; k < r->ncave; k++)
-        {
-            s = outside(x, r->cave[k].lo[a], r->cave[k].hi[a]);
-            D[k + 1] += s * s; S[k + 1] += s;
-        }
-    }
-    vi win = (vi){0} - 1, lose = {0};
-    for (int k = 0; k <= r->ncave; k++)
-    {
-        if (k == who + 1) continue;
-        vf m = slack * (S[k] + S[who + 1]) + 110.0f + 1e-6f * (D[k] + D[who + 1]);
-        vi w = D[who + 1] + m < D[k], l = D[k] + m < D[who + 1];
-        if (k && who >= 0 && (r->beats[who][k - 1] || r->beats[k - 1][who]))
-        {   /* two overlapping caves are equally near all through the shared part */
-            const Leaf *p = &r->cave[who], *q = &r->cave[k - 1];
-            vi in = (vi){0} - 1;
-            for (int a = 0; a < AXES; a++)
-            {
-                vf x = a == W ? *weird : t->s->val[a][i];
-                if (p->lo[a] != q->lo[a]) in &= x > fmaxf(p->lo[a], q->lo[a]) + 3.0f;
-                if (p->hi[a] != q->hi[a]) in &= x < fminf(p->hi[a], q->hi[a]) - 3.0f;
-            }
-            if (r->beats[who][k - 1]) w |= in; else l |= in;
-        }
-        win &= w; lose |= l;
-    }
-    *amb |= ~(win | lose);
-    return win;
-}
-
-static void fill_values(const Tile *t, const Target *g, const short *list, int n, unsigned have)
-{
-    for (int a = 0; a < AXES; a++)
-        if (!(have >> a & 1) && (g->r->cave_axis[a] || a == C || a == E || a == W)) add_octaves(t, a, 0, t->w->noct[a], list, n);
-}
-
-/* the states of a tile when a cave biome is measured */
-static void tile_cave(const Tile *t, const Target *g)
-{
-    Scratch *s = t->s;
-    const Rules *r = g->r;
-    const Leaf *l = &r->cave[g->leaf];
-    short *live = s->live;
-    int n = 0;
-    unsigned have = 0;
-    for (int i = 0; i < VN; i++) { live[n++] = i; s->far[i] = (vf){0}; s->amb[i] = (vi){0}; }
-    const float most = g->adv * 1.0001f + 400000;
-
-    /* the values it is picky about first, continentalness as far as the coarse octaves go */
-    static const int ORDER[AXES] = {T, H, E, W, C};
-    for (int k = 0; k < AXES; k++)
-    {
-        int a = ORDER[k];
-        if (l->lo[a] <= r->lo[a] && l->hi[a] >= r->hi[a]) continue;
-        int to = a == C ? 2 * COARSE : t->w->noct[a], m = 0;
-        float rest = a == C ? t->w->rest : 0;
-        add_octaves(t, a, 0, to, live, n);
-        for (int j = 0; j < n; j++)
-        {
-            int i = live[j];
-            vf o = outside(s->val[a][i], l->lo[a] - rest, l->hi[a] + rest), q = outside(s->val[a][i], r->lo[a] + rest, r->hi[a] - rest);
-            /* How much further away it is than the surface so far, at least. The surface's part counts: past the end of
-               both, like at a continentalness over 1, the cave can be far away and still be the closest */
-            s->far[i] += o * o - q * q;
-            if (any(s->far[i] <= most)) live[m++] = i;
-        }
-        n = m;
-        if (a == C) add_octaves(t, C, to, t->w->noct[C], live, n);
-        have |= 1u << a;
-    }
-    fill_values(t, g, live, n, have);
-    for (int j = 0; j < n; j++)
-    {
-        int i = live[j];
-        vi win = contest(t, g, g->leaf, cell_depth(t, g, i), &s->val[W][i], i, &s->amb[i]);
-        unsigned b = bits(win), a = bits(s->amb[i]);
-        for (int k = 0; k < VL; k++) s->st[i * VL + k] = a >> k & 1 ? 255 : b >> k & 1 ? 2 : 0;
-    }
-}
-
-/* the states of a tile when a surface biome is measured, or its biomes for a map. 255 where cubiomes has to decide */
-static void tile_surface(const Tile *t, const Target *g)
-{
-    Scratch *s = t->s;
-    const World *w = t->w;
-    short *live = s->live, *some = s->some, *more = s->more;
-    int n = VN, m, nmore = 0;
-    unsigned have = 0;
-    for (int i = 0; i < VN; i++) { live[i] = i; s->idx[i] = (vi){0}; s->amb[i] = (vi){0}; }
-
-    for (int k = 0; k < g->n; k++)
-    {
-        int a = g->ax[k];
-        add_octaves(t, a, 0, w->noct[a], live, n);
-        have |= 1u << a;
-        m = 0;
-        for (int j = 0; j < n; j++)
-        {
-            int i = live[j];
-            vi b = band(s->val[a][i], g->e[a], g->ne[a], &s->amb[i]);
-            s->idx[i] = s->idx[i] * (g->ne[a] + 1) + b;
-            if (k < 3 && !g->map)
-            {
-                int32_t x[VL];
-                memcpy(x, &s->idx[i], sizeof x);
-                int on = any(s->amb[i]);
-                for (int v = 0; v < VL; v++) on |= g->alive[k][x[v]];
-                if (!on) continue;
-            }
-            live[m++] = i;
-        }
-        n = m;
-    }
-
-    /* continentalness where it makes a difference */
-    m = 0;
-    for (int j = 0; j < n; j++)
-    {
-        int i = live[j], on = 0;
-        int32_t x[VL];
-        memcpy(x, &s->idx[i], sizeof x);
-        unsigned a = bits(s->amb[i]);
-        for (int v = 0; v < VL; v++)
-        {
-            int c = g->kind[x[v]];
-            if (a >> v & 1) c = 255;
-            else on |= c == 255;
-            s->st[i * VL + v] = c;
-        }
-        if (on) some[m++] = i;
-    }
-    if (m) add_octaves(t, C, 0, 2 * COARSE, some, m);
-    for (int j = 0; j < m; j++)
-    {
-        int i = some[j], open = 0;
-        vi lo = {0}, hi = {0};
-        for (int k = 0; k < g->ne[C]; k++)
-        {
-            lo -= s->val[C][i] - (w->rest + NEAR) >= g->e[C][k];
-            hi -= s->val[C][i] + (w->rest + NEAR) >= g->e[C][k];
-        }
-        int32_t x[VL], b0[VL], b1[VL];
-        memcpy(x, &s->idx[i], sizeof x); memcpy(b0, &lo, sizeof b0); memcpy(b1, &hi, sizeof b1);
-        unsigned a = bits(s->amb[i]);
-        for (int v = 0; v < VL; v++)
-        {
-            if (g->kind[x[v]] != 255 || a >> v & 1) continue;
-            uint64_t q = g->row[x[v]] >> (8 * b0[v]);
-            int c = q & 0xff;
-            for (int k = b0[v]; k < b1[v]; k++) { q >>= 8; if ((int)(q & 0xff) != c) c = 255; }
-            s->st[i * VL + v] = c;
-            open |= c == 255;
-        }
-        if (open) more[nmore++] = i;
-    }
-    if (nmore) add_octaves(t, C, 2 * COARSE, w->noct[C], more, nmore);
-    for (int j = 0; j < nmore; j++)
-    {
-        int i = more[j];
-        vi amb = {0}, b = band(s->val[C][i], g->e[C], g->ne[C], &amb);
-        int32_t x[VL], c[VL];
-        memcpy(x, &s->idx[i], sizeof x); memcpy(c, &b, sizeof c);
-        unsigned a = bits(s->amb[i]), a1 = bits(amb);
-        for (int v = 0; v < VL; v++)
-            if (s->st[i * VL + v] == 255 && !(a >> v & 1) && !(a1 >> v & 1)) s->st[i * VL + v] = g->row[x[v]] >> (8 * c[v]) & 0xff;
-    }
-    if (!g->depth) return;
-
-    /* and whether a cave is closer than the surface */
-    uint8_t *done = s->done;
-    memset(done, 0, VN);
-    for (int j = 0; j < nmore; j++) done[more[j]] = 2;
-    for (int j = 0; j < m; j++) if (!done[some[j]]) done[some[j]] = 1;
-    int k0 = 0, k1 = 0, kn = 0;
-    short *none = some, *half = more, *all = s->all;
-    for (int j = 0; j < n; j++)
-    {
-        int i = live[j], on = g->map;
-        for (int v = 0; v < VL; v++) on |= s->st[i * VL + v] == 1 || s->st[i * VL + v] == 2;
-        if (!on) continue;
-        all[kn++] = i;
-        if (done[i] == 0) none[k0++] = i;
-        if (done[i] == 1) half[k1++] = i;
-    }
-    if (k0) add_octaves(t, C, 0, w->noct[C], none, k0);
-    if (k1) add_octaves(t, C, 2 * COARSE, w->noct[C], half, k1);
-    fill_values(t, g, all, kn, have | 1u << C);
-    for (int j = 0; j < kn; j++)
-    {
-        int i = all[j];
-        vf d = cell_depth(t, g, i), x = s->val[W][i];
-        vi amb = {0}, win = contest(t, g, -1, d, &x, i, &amb);
-        uint8_t *st = s->st + i * VL;
-        if (g->map)
-        {
-            unsigned ws = bits(win), left = ~ws & ((1u << VL) - 1);
-            int c[VL];
-            for (int v = 0; v < VL; v++) c[v] = ws >> v & 1 ? st[v] : 255;
-            for (int k = 0; left && k < g->r->ncave; k++)
-            {
-                vi a = {0};
-                unsigned b = bits(contest(t, g, k, d, &x, i, &a));
-                for (int v = 0; v < VL; v++) if (b >> v & 1) { c[v] = g->r->cave[k].biome; left &= ~(1u << v); }
-            }
-            for (int v = 0; v < VL; v++) st[v] = c[v];
-            continue;
-        }
-        unsigned bridged = 0;
-        for (int v = 0; v < VL; v++) bridged |= (unsigned)(st[v] == 1) << v;
-        unsigned b = bits(win), a = bits(amb);
-        if (bridged)
-        {   /* a bridged cell has to be on the surface as the river it is, and as what would be there without it */
-            vf y = blend(x > 0.0f, SPLAT(501.0f), SPLAT(-501.0f));
-            vi amb2 = {0};
-            unsigned b2 = bits(contest(t, g, -1, d, &y, i, &amb2)), a2 = bits(amb2);
-            a |= a2 & bridged; b &= b2 | ~bridged;
-        }
-        for (int v = 0; v < VL; v++)
-            if (st[v] != 255) st[v] = !st[v] ? 0 : a >> v & 1 ? 255 : b >> v & 1 ? st[v] : 0;
-    }
-}
-
-void tile_patch(const World *w, const Target *g, Scratch *s, int tx, int tz, uint64_t count[TILE], uint64_t pass[TILE])
-{
-    Tile t;
-    memset(s->st, 0, sizeof s->st);
-    tile_start(&t, w, s, tx * TILE, tz * TILE);
-    if (g->leaf >= 0) tile_cave(&t, g); else tile_surface(&t, g);
-    for (int j = 0; j < TILE; j++)
-    {
-        uint64_t c = 0, p = 0;
-        for (int k = 0; k < TILE; k += 8)
-        {
-            uint64_t x;
-            memcpy(&x, s->st + j * TILE + k, 8);
-            if (!x) continue;
-            for (int i = 0; i < 8; i++)
-            {
-                int st = x >> (8 * i) & 0xff;
-                if (st == 255) st = exact_state(w, g, tx * TILE + k + i, tz * TILE + j);
-                c |= (uint64_t)(st == 2) << (k + i);
-                p |= (uint64_t)(st != 0) << (k + i);
-            }
-        }
-        count[j] = c; pass[j] = p;
-    }
-}
-
-void tile_biomes(const World *w, const Target *g, Scratch *s, int x0, int z0, int step, uint8_t out[TAREA])
-{
-    Tile t;
-    t.w = w; t.s = s; t.grid = step > 1;
-    if (step > 1) for (int i = 0; i < TILE; i++) { t.X[i] = x0 + i * step; t.Z[i] = z0 + i * step; }
-    else tile_start(&t, w, s, x0, z0);
-    tile_surface(&t, g);
-    for (int i = 0; i < TAREA; i++)
-    {
-        int b = s->st[i];
-        out[i] = b == 255 ? exact_pixel(&t, g, step, i) : b;
-    }
+    kernel()->tile_biomes(w, t, s, x0, z0, step, out);
 }
