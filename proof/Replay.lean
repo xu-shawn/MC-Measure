@@ -3,7 +3,7 @@ import MeasureProof
 /-! # The model and the C code with the same numbers
 
 Reads what trace.c recorded (see there for the lines) and does the same with the functions of the model. Every difference is
-an error. The numbers are the same to the last bit, `single` rounds like the processor does.
+an error. The numbers are the same to the last bit, `single` and `one` round like the processor does.
 
 The cells that trace.c picks are also a test of what the proofs assume about the ranges. check.c does that for many more. -/
 
@@ -248,10 +248,148 @@ def readFill : Read (List String) := do
         queue := q, jobs := ⟨tx, tz, (p.tileAt tx tz).inn, none⟩ :: p.jobs } [(tx, tz)] old
   return []
 
+/-! ## The numbers behind the ranges, with the operations of IEEE 754 (`one`) -/
+
+instance : BEq (Id Rat) := inferInstanceAs (BEq Rat)
+instance : BEq (Id Bool) := inferInstanceAs (BEq Bool)
+
+/-- a double from its bits -/
+def double : Read Rat := do
+  let b ← hex
+  let e := b / 2 ^ 52 % 2048
+  let m := b % 2 ^ 52 + (if e = 0 then 0 else 2 ^ 52)
+  let e := max e 1
+  let x : Rat := if e ≥ 1075 then ((m * 2 ^ (e - 1075) : Nat) : Rat) else mkRat m (2 ^ (1075 - e))
+  return if b ≥ 2 ^ 63 then -x else x
+
+def readNoise : Read Perlin := do
+  let a ← double; let b ← double; let c ← double
+  let d := (← word).toList.toArray.map fun c => if c.isDigit then c.toNat - 48 else c.toNat - 87
+  return { d := fun i => d.getD (2 * i) 0 * 16 + d.getD (2 * i + 1) 0, a, b, c }
+
+def one_ {α : Type} (n : Nat) (f : Nat → α) : Array α := (Array.range n).map f
+def two_ {α : Type} (n : Nat) (f : Nat → Nat → α) : Array (Array α) := (Array.range 5).map fun a => one_ n (f a)
+/-- constants from arrays with them -/
+def fromArrays (ns : Nat) (shift : Array Pitch) (oct : Array (Array Pitch)) (rest : Array (Array Rat)) (near slack0 slack1 : Array Rat) (n h coarse «end» : Array Nat) : Consts :=
+  { ns, shift := fun i => shift.getD i ⟨0, 0, 0, 0, 0⟩, oct := fun a i => (oct.getD a #[]).getD i ⟨0, 0, 0, 0, 0⟩, rest := fun a i => (rest.getD a #[]).getD i 0
+    near := (near.getD · 0), slack0 := (slack0.getD · 0), slack1 := (slack1.getD · 0), n := (n.getD · 0), h := (h.getD · 0), coarse := (coarse.getD · 0), «end» := («end».getD · 0) }
+/-- the same numbers, each of them calculated only once -/
+def Consts.kept (k : Consts) : Consts :=
+  fromArrays k.ns (one_ k.ns k.shift) (two_ 9 k.oct) (two_ 19 k.rest) (one_ 5 k.near) (one_ 5 k.slack0) (one_ 5 k.slack1) (one_ 5 k.n) (one_ 5 k.h) (one_ 5 k.coarse) (one_ 5 k.end)
+
+/-- `Perlin.Ok` -/
+def Perlin.right (p : Perlin) : Bool := p.d 256 == p.d 0 && [p.a, p.b, p.c].all fun x => decide (0 ≤ x) && decide (x ≤ 256)
+
+def readWorld : Read (World × List String) := do
+  let k := Consts.kept (consts (← nat))
+  let shift ← many (2 * k.ns) readNoise
+  let oct ← (Array.range 5).mapM fun a => many (2 * k.n a) readNoise
+  return ({ k, shift := fun i => shift.getD i ⟨fun _ => 0, 0, 0, 0⟩, oct := fun a i => (oct.getD a #[]).getD i ⟨fun _ => 0, 0, 0, 0⟩ },
+    if shift.all Perlin.right && oct.all (·.all Perlin.right) then [] else ["noise"])
+
+/-- `sampleClimate264` for a cell -/
+def readCell (w : World) : Read (List String) := do
+  let x ← int; let y ← int; let z ← int
+  let v ← many 5 float
+  let np ← many 6 int
+  let g := w.climate y
+  let mine := g.np x z
+  return (if (List.range 5).all fun a => g.value a x z == v[a]! then [] else ["value"]) ++ (if (List.range 6).all fun a => mine a == np[a]! then [] else ["np"])
+
+/-- `target_init` -/
+def readHeight : Read (List String) := do
+  let y ← int
+  let d ← float
+  let may ← flag
+  return (if depth0 one y == d then [] else ["d0"]) ++ (if mayCave one d == may then [] else ["depth"])
+
+/- The compiler makes a function with more arguments out of one that gives a function, and then it calculates everything again for each number of the result. It can't do that
+if it doesn't know the monad. -/
+section
+variable {m : Type → Type} [Monad m] (A : Arith m)
+@[noinline, nospecialize] def shiftOf (w : World) (tx tz : Int) (i j : Nat) : m (Rat × Rat) := do return (← w.suBy A tx tz i j, ← w.svBy A tx tz i j)
+@[noinline, nospecialize] def fitOf (w : World) (a : Nat) (tx tz : Int) (bx bz : Nat) : m (Piece × Piece) := w.fitAxis A a tx tz bx bz
+@[noinline, nospecialize] def octaveOf (amp f : Rat) (p : Perlin) (startx startz : Rat) (bx bz : Nat) (lou lov tu tv : Rat) : m Rat := octaveAt A amp f p startx startz bx bz lou lov tu tv
+end
+
+/-- a block: its place, and `tu` and `tv` of its cells -/
+structure BlockIn where
+  tx : Int
+  tz : Int
+  b : Nat
+  tu : Cell → Rat
+  tv : Cell → Rat
+
+def readBlock (w : World) : Read (BlockIn × List String) := do
+  let tx ← int; let tz ← int; let b ← nat
+  let t ← many 64 (do return (← float, ← float))
+  let at_ := fun (n : Nat) => ((b % 8 * 8 + n % 8, b / 8 * 8 + n / 8) : Cell)
+  let find := fun (c : Cell) => t.getD (c.2 % 8 * 8 + c.1 % 8) (0, 0)
+  let same := (List.range 64).all fun n =>
+    let (i, j) := at_ n
+    let (su, sv) := shiftOf one w tx tz i j
+    inBlock one (i % 8) su == (find (i, j)).1 && inBlock one (j % 8) sv == (find (i, j)).2
+  return (⟨tx, tz, b, fun c => (find c).1, fun c => (find c).2⟩, if same then [] else ["place"])
+
+def numbers5 (l : Array Rat) : Nat → Nat → Rat := fun l' k => l.getD (l' * 5 + k) 0
+def sameCo (c : Nat → Nat → Rat) (l : Array Rat) : Bool := (List.range 5).all fun l' => (List.range 5).all fun k => c l' k == numbers5 l l' k
+
+/-- `fit_axis` and `find_range` for a block -/
+def readFit (w : World) (t : BlockIn) : Read (List String) := do
+  let a ← nat
+  let c0 ← many 25 float; let e0 ← float
+  let c1 ← many 25 float; let e1 ← float
+  let ru ← float; let rv ← float
+  let s ← span'
+  let (p, q) := fitOf one w a t.tx t.tz (t.b % 8) (t.b / 8)
+  let mine := blockRange one (q.within ru rv) ru rv
+  return (if sameCo p.c c0 && sameCo q.c c1 then [] else ["co"]) ++ (if p.e == e0 && q.e == e1 then [] else ["err"]) ++
+    (if ru == blockMost t.tu t.b && rv == blockMost t.tv t.b then [] else ["ru"]) ++ (if mine.lo == s.lo && mine.hi == s.hi then [] else ["range"])
+
+/-- `add_octaves` for some cells of a block, the octaves from `mid` to `to` and then those from `from` to `mid` -/
+def readOctaves (w : World) (t : BlockIn) : Read (List String) := do
+  let a ← nat; let frm ← nat; let mid ← nat; let to ← nat
+  let l ← many (← nat) (do return (← nat, ← float))
+  let cell := fun (n : Nat) => ((t.b % 8 * 8 + n % 8, t.b / 8 * 8 + n / 8) : Cell)
+  let least := fun (f : Cell → Rat) => l.foldl (fun m (n, _) => if f (cell n) < m then f (cell n) else m) FAR
+  let lou := least t.tu; let lov := least t.tv
+  let order := (octaves frm mid).reverse ++ (octaves mid to).reverse
+  return if l.all fun (n, v) => sumOver one (fun o => octaveOf one (amp (w.k.oct a) o) (freq (w.k.oct a) o) (w.oct a o) (tile0 t.tx) (tile0 t.tz) (t.b % 8) (t.b / 8) lou lov
+      (t.tu (cell n)) (t.tv (cell n))) order == v then [] else ["octaves"]
+
+/-- the range of a cell -/
+def readRange (k : Consts) : Read (List String) := do
+  let how ← nat; let a ← nat; let q ← nat
+  let c ← many 25 float
+  let p : Piece := ⟨numbers5 c, ← float⟩
+  let tu ← float; let tv ← float; let v ← float
+  let s ← span'
+  let r0 := k.rest a (k.end a); let r1 := k.rest a q
+  let mine : Span := match how with
+    | 0 => polyRange one p tu tv
+    | 1 => stepRange one p r0 r1 tu tv v
+    | 2 => finerRange one p r0 r1 tu tv v
+    | 3 => coarseRange one p tu tv v
+    | _ => bothSides one v (k.near a)
+  return if mine.lo == s.lo && mine.hi == s.hi then [] else [s!"range {how}"]
+
+/-- `find_depth` for a vector -/
+def readDepth : Read (List String) := do
+  let y ← int
+  let d0 ← float
+  let n ← nat
+  let x ← many n (many 3 span')
+  let s ← many n span'
+  let mine := findDepth one d0 n fun k a => if a < C then ⟨0, 0⟩ else (x[k]!)[a - C]!
+  return (if depth0 one y == d0 then [] else ["d0"]) ++ (if mine.length = n && (List.range n).all fun k => (mine.getD k ⟨0, 0⟩).lo == s[k]!.lo && (mine.getD k ⟨0, 0⟩).hi == s[k]!.hi then [] else ["depth"])
+
 def main : IO UInt32 := do
   let input ← IO.getStdin
   let mut plans : Array (Option Target) := Array.replicate 256 none
   let mut target : Option (Target × Array Bool) := none
+  let mut world : Option World := none
+  let mut block : Option BlockIn := none
+  let mut constants := consts 0
   let mut seen : List (String × Nat) := []
   let mut bad := 0
   repeat
@@ -282,6 +420,25 @@ def main : IO UInt32 := do
       | some (t, fine) => errors := run (readCells t fine)
       | none => errors := ["no target"]
     | "tile" => errors := run readTile
+    | "world" =>
+      let (w, e) := run readWorld
+      world := some w
+      errors := e
+    | "constants" => constants := Consts.kept (consts (run nat))
+    | "height" => errors := run readHeight
+    | "depth" => errors := run readDepth
+    | "range" => errors := run (readRange constants)
+    | "cell" | "block" | "fit" | "octaves" => match world, block with
+      | none, _ => errors := ["no world"]
+      | some w, b =>
+        if kind == "cell" then errors := run (readCell w)
+        else if kind == "block" then
+          let (b, e) := run (readBlock w)
+          block := some b
+          errors := e
+        else match b with
+          | some b => errors := run (if kind == "fit" then readFit w b else readOctaves w b)
+          | none => errors := ["no block"]
     | "fill" => errors := run readFill
     | _ => errors := ["what is this"]
     seen := match seen.lookup kind with
