@@ -1,0 +1,5 @@
+name = "MeasureProof"
+defaultTargets = ["MeasureProof"]
+
+[[lean_lib]]
+name = "MeasureProof"
