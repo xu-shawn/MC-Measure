@@ -69,18 +69,22 @@ def all : Arith Can where
 /-- a number rounded to a double, with ties to the even one. (Not for numbers under 2^-1022) -/
 def toDouble (x : Rat) : Rat := let y := x * pow 1100; let e := (size y).floor.toNat.log2 - 52; nearest (y / pow e) * pow e / pow 1100
 
-/-- what a processor gets, without operations that are put together -/
+def quickDouble (x : Rat) : Rat := quickly 52 1100 x
+@[csimp] theorem toDouble_quick : @toDouble = @quickDouble := funext fun x => quickly_eq 52 1100 x
+
+/-- what a processor gets, without operations that are put together. A sum with 0, `twice` and `frac` are exact for floats, so they aren't rounded here, and that is
+the same (`one_ieee`) -/
 def one : Arith Id where
-  add a b := toSingle (a + b)
+  add a b := if a = 0 then b else if b = 0 then a else toSingle (a + b)
   sub a b := toSingle (a - b)
   mul a b := toSingle (a * b)
   div a b := toSingle (a / b)
   float a := toSingle a
-  add2 a b := toDouble (a + b)
+  add2 a b := if a = 0 then b else toDouble (a + b)
   sub2 a b := toDouble (a - b)
   mul2 a b := toDouble (a * b)
-  twice k a := toSingle ((2 ^ k : Nat) * a)
-  frac a b := toSingle (a - b)
+  twice k a := ((2 ^ k : Nat) : Rat) * a
+  frac a b := a - b
   frac2 a b := toDouble (a - b)
 
 /-! ## Floats round like that -/
@@ -367,15 +371,15 @@ theorem box_spec {l h x : Rat} (h0 : l ≤ x) (h1 : x ≤ h) : ∀ {e : Ex} {b :
       grind
     · cases hc
 
-/-- for the parts `i / n` to `(i + 1) / n`, the error is at most `t i` units of 1/100 `u` -/
-def parts (e : Ex) (n : Nat) (t : Nat → Nat) : Bool :=
-  (List.range n).all fun i => match e.box ((i : Rat) / n) (((i : Rat) + 1) / n) with
+/-- for the parts `i / n` to `(i + 1) / n`, `k` of them from `i0` on, the error is at most `t i` units of 1/100 `u` -/
+def parts (e : Ex) (n : Nat) (t : Nat → Nat) (i0 k : Nat) : Bool :=
+  (List.range' i0 k).all fun i => match e.box ((i : Rat) / n) (((i : Rat) + 1) / n) with
     | some b => decide (b.err ≤ (t i : Rat) / 100 * u)
     | none => false
 
-theorem parts_spec {e : Ex} {n : Nat} {t : Nat → Nat} (h : e.parts n t = true) {i : Nat} (hi : i < n) {x : Rat} (h0 : (i : Rat) / n ≤ x) (h1 : x ≤ ((i : Rat) + 1) / n) {r : Rat}
+theorem parts_spec {e : Ex} {n i0 k : Nat} {t : Nat → Nat} (h : e.parts n t i0 k = true) {i : Nat} (hi : i0 ≤ i ∧ i < i0 + k) {x : Rat} (h0 : (i : Rat) / n ≤ x) (h1 : x ≤ ((i : Rat) + 1) / n) {r : Rat}
     (hr : e.run x r) : ab (r - e.val x) ≤ (t i : Rat) / 100 * u := by
-  have h := List.all_eq_true.1 h i (List.mem_range.2 hi)
+  have h := List.all_eq_true.1 h i (List.mem_range'_1.2 hi)
   split at h
   · rename_i b hb
     exact Rat.le_trans ((box_spec h0 h1 hb).2.2 r hr) (of_decide_eq_true h)

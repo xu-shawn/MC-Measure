@@ -1,6 +1,9 @@
 # The proofs that MC-Measure counts the right cells. This needs elan (https://github.com/leanprover/elan), which gets the
 # version of Lean in lean-toolchain, and nothing else.
 
+# How many files Lean works on at the same time, about. One needs up to 1.5 GB of memory (see lakefile.toml), and two are enough to keep the build short
+export LEAN_NUM_THREADS ?= 2
+
 CORE = generator layers biomenoise biomes noise terrainnoise
 
 # checks all proofs, that they are about the numbers in the C sources, and that the model does the same as the C code

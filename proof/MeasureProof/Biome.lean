@@ -386,7 +386,7 @@ theorem table_first (np : NP) : ∃ a n b, leafNodes = a ++ n :: b ∧ (∀ m �
     unfold level; split
     · exact table_ok.1
     · exact table_ok.2
-  unfold tableOk at hok
+  unfold tableOk tablePart at hok
   simp only [List.all_eq_true, List.mem_range] at hok
   have h1 := hok (bandOf np T) (bandIn_lt _) (bandOf np H) (bandIn_lt _) (bandOf np E) (bandIn_lt _) (bandOf np W) (bandIn_lt _)
     (bandOf np C) (bandIn_lt _)

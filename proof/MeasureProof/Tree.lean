@@ -91,7 +91,53 @@ where
     else if idx + s ≥ Tables.len then fits rest false idx
     else (children (node idx >>> 48) s).all fun c => inside c idx
 
-set_option maxRecDepth 100000 in
-theorem tree_nested : nested Tables.steps true 0 = true := by decide +kernel
+theorem nested_step {s idx : Nat} {rest l : List Nat} (h0 : (s == 0) = false) (h1 : ¬ idx + s ≥ Tables.len) (h2 : children (node idx >>> 48) s = l)
+    (h : ∀ c ∈ l, nested rest true c = true ∧ nested.fits rest true c = true) : nested (s :: rest) true idx = true := by
+  unfold nested
+  rw [h0, Bool.and_false, ite_eq_right (by decide), ite_eq_right h1, h2]
+  exact List.all_eq_true.2 fun c hc => by rw [(h c hc).1, (h c hc).2]; rfl
+
+/-- some of the subtrees with up to 381 nodes. The kernel needs much less memory for a few at once than for all of them -/
+def subtrees (l : List Nat) : Bool := l.all fun c => nested [20, 1, 0] true c && nested.fits [20, 1, 0] true c
+
+theorem subtree {l : List Nat} (h : subtrees l = true) : ∀ c ∈ l, nested [20, 1, 0] true c = true ∧ nested.fits [20, 1, 0] true c = true := fun c hc => by
+  have := List.all_eq_true.1 h c hc
+  rwa [Bool.and_eq_true] at this
+
+set_option maxRecDepth 100000
+theorem subtrees_0 : subtrees [2, 383, 764] = true := by decide +kernel
+theorem subtrees_1 : subtrees [1145, 1526, 1907] = true := by decide +kernel
+theorem subtrees_2 : subtrees [2288, 2669, 3050] = true := by decide +kernel
+theorem subtrees_3 : subtrees [3431, 3812, 4193] = true := by decide +kernel
+theorem subtrees_4 : subtrees [4574, 4955, 5336] = true := by decide +kernel
+theorem subtrees_5 : subtrees [5717, 6098, 6479] = true := by decide +kernel
+theorem subtrees_6 : subtrees [6860, 7242] = true := by decide +kernel
+theorem subtrees_7 : subtrees [7623, 8004] = true := by decide +kernel
+theorem fits_1 : nested.fits [381, 20, 1, 0] true 1 = true := by decide +kernel
+theorem fits_2 : nested.fits [381, 20, 1, 0] true 7241 = true := by decide +kernel
+
+section
+attribute [local irreducible] nested nested.fits children node
+theorem tree_nested : nested Tables.steps true 0 = true := by
+  show nested [7240, 381, 20, 1, 0] true 0 = true
+  refine nested_step (l := [1, 7241]) (by decide) (by decide) (by decide +kernel) fun c hc => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl
+  · refine ⟨nested_step (l := [2, 383, 764] ++ ([1145, 1526, 1907] ++ ([2288, 2669, 3050] ++ ([3431, 3812, 4193] ++ ([4574, 4955, 5336] ++ ([5717, 6098, 6479] ++ [6860]))))))
+      (by decide) (by decide) (by decide +kernel) fun c hc => ?_, fits_1⟩
+    simp only [List.mem_append] at hc
+    rcases hc with h | h | h | h | h | h | h
+    · exact subtree subtrees_0 c h
+    · exact subtree subtrees_1 c h
+    · exact subtree subtrees_2 c h
+    · exact subtree subtrees_3 c h
+    · exact subtree subtrees_4 c h
+    · exact subtree subtrees_5 c h
+    · exact subtree subtrees_6 c (List.mem_cons.2 (Or.inl (List.mem_singleton.1 h)))
+  · refine ⟨nested_step (l := [7242] ++ [7623, 8004]) (by decide) (by decide) (by decide +kernel) fun c hc => ?_, fits_2⟩
+    rcases List.mem_append.1 hc with h | h
+    · exact subtree subtrees_6 c (List.mem_cons_of_mem _ h)
+    · exact subtree subtrees_7 c h
+end
 
 end MeasureProof

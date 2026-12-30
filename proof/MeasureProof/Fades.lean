@@ -37,8 +37,28 @@ end Ex
 def gameOff (i : Nat) : Nat := [1, 1, 3, 6, 9, 16, 25, 35, 53, 67, 89, 129, 162, 183, 209, 289, 318, 351, 389, 434, 521, 622, 737, 819, 1086, 1221, 1352, 1548, 1710, 1890, 2087, 2356].getD i 0
 def oursOff (i : Nat) : Nat := [314, 264, 246, 215, 198, 173, 152, 143, 105, 97, 91, 93, 65, 60, 44, 52, 60, 69, 85, 90, 120, 128, 135, 149, 187, 199, 220, 247, 264, 346, 363, 414].getD i 0
 
-theorem game_check : Ex.game.parts 256 (fun i => gameOff (i / 8)) = true := by decide +kernel
-theorem ours_check : Ex.ours.parts 256 (fun i => oursOff (i / 8)) = true := by decide +kernel
+theorem game_check0 : Ex.game.parts 256 (fun i => gameOff (i / 8)) 0 64 = true := by decide +kernel
+theorem game_check1 : Ex.game.parts 256 (fun i => gameOff (i / 8)) 64 64 = true := by decide +kernel
+theorem game_check2 : Ex.game.parts 256 (fun i => gameOff (i / 8)) 128 64 = true := by decide +kernel
+theorem game_check3 : Ex.game.parts 256 (fun i => gameOff (i / 8)) 192 64 = true := by decide +kernel
+theorem ours_check0 : Ex.ours.parts 256 (fun i => oursOff (i / 8)) 0 64 = true := by decide +kernel
+theorem ours_check1 : Ex.ours.parts 256 (fun i => oursOff (i / 8)) 64 64 = true := by decide +kernel
+theorem ours_check2 : Ex.ours.parts 256 (fun i => oursOff (i / 8)) 128 64 = true := by decide +kernel
+theorem ours_check3 : Ex.ours.parts 256 (fun i => oursOff (i / 8)) 192 64 = true := by decide +kernel
+theorem game_part {i : Nat} (hi : i < 256) {x : Rat} (h0 : (i : Rat) / (256 : Nat) ≤ x) (h1 : x ≤ ((i : Rat) + 1) / (256 : Nat)) {r : Rat} (hr : Ex.game.run x r) :
+    ab (r - Ex.game.val x) ≤ (gameOff (i / 8) : Rat) / 100 * u := by
+  rcases (by omega : i < 64 ∨ (64 ≤ i ∧ i < 128) ∨ (128 ≤ i ∧ i < 192) ∨ (192 ≤ i ∧ i < 256)) with h | h | h | h
+  · exact Ex.parts_spec game_check0 (by omega) h0 h1 hr
+  · exact Ex.parts_spec game_check1 h h0 h1 hr
+  · exact Ex.parts_spec game_check2 h h0 h1 hr
+  · exact Ex.parts_spec game_check3 h h0 h1 hr
+theorem ours_part {i : Nat} (hi : i < 256) {x : Rat} (h0 : (i : Rat) / (256 : Nat) ≤ x) (h1 : x ≤ ((i : Rat) + 1) / (256 : Nat)) {r : Rat} (hr : Ex.ours.run x r) :
+    ab (r - Ex.ours.val x) ≤ (oursOff (i / 8) : Rat) / 100 * u := by
+  rcases (by omega : i < 64 ∨ (64 ≤ i ∧ i < 128) ∨ (128 ≤ i ∧ i < 192) ∨ (192 ≤ i ∧ i < 256)) with h | h | h | h
+  · exact Ex.parts_spec ours_check0 (by omega) h0 h1 hr
+  · exact Ex.parts_spec ours_check1 h h0 h1 hr
+  · exact Ex.parts_spec ours_check2 h h0 h1 hr
+  · exact Ex.parts_spec ours_check3 h h0 h1 hr
 
 theorem Sum.near {a b r : Rat} (h : Sum a b r) : Rounds (a + b) r := h.1
 

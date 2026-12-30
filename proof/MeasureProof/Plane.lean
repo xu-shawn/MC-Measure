@@ -94,7 +94,7 @@ theorem part1_le {a b c s u w : Rat} (ha : ab a ≤ 1) (hb : ab b ≤ 1) (hc : a
 /-- the slope when it moves by the same in both directions, or by the same in opposite ones -/
 theorem plane1_diag {n m : Nat} {a b c : Nat → Nat → Rat} (hf : Fair a b c) {u w : Rat} (hn : 2 ≤ n) (hm : 2 ≤ m)
     (u0 : 0 ≤ u) (u1 : u ≤ (n : Rat) - 1) (w0 : 0 ≤ w) (w1 : w ≤ (m : Rat) - 1) {s : Rat} {sp : Pe} (hs : ∀ x y, sp.val x y = s)
-    (hc : Pe.small 64 64 13 2 14 6 6 (Pe.slopeP sp) = true) : ab (plane1 n m a b c 1 s u w) ≤ 13 / 2 := by
+    (hc : ∀ i < 2, ∀ j < 2, Pe.quarter 13 2 (Pe.slopeP sp) i j = true) : ab (plane1 n m a b c 1 s u w) ≤ 13 / 2 := by
   obtain ⟨i, i1, i2, i3⟩ := cell_of hn u0 u1
   obtain ⟨j, j1, j2, j3⟩ := cell_of hm w0 w1
   have hz : plane1 n m a b c 1 s u w =
@@ -110,8 +110,7 @@ theorem plane1_diag {n m : Nat} {a b c : Nat → Nat → Rat} (hf : Fair a b c) 
   have nx := line_near i2 i3; have ny := line_near j2 j3
   have ex : u - ((i + 1 : Nat) : Rat) = u - i - 1 := by push_cast; grind
   have ey : w - ((j + 1 : Nat) : Rat) = w - j - 1 := by push_cast; grind
-  have e64 : ((2 ^ 6 : Nat) : Rat) = 64 := rfl
-  have h := Pe.small_spec hc (x := u - i) (y := w - j) (by grind) (by rw [e64]; grind) (by grind) (by rw [e64]; grind)
+  have h := Pe.quarters hc (x := u - i) (y := w - j) (by grind) (by grind) (by grind) (by grind)
   have e13 : ((13 : Nat) : Rat) / (2 : Nat) = 13 / 2 := rfl
   rw [e13] at h
   refine Rat.le_trans ?_ h

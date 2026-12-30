@@ -53,7 +53,7 @@ theorem partOf {x : Rat} (h0 : 0 ≤ x) (h1 : x ≤ 1) : ∃ i, Part i x := by
   have e1 : (8 : Rat) * (k / 8 : Nat) ≤ k := by exact_mod_cast (by omega : 8 * (k / 8) ≤ k)
   have e2 : (k : Rat) + 1 ≤ 8 * (k / 8 : Nat) + 8 := by exact_mod_cast (by omega : k + 1 ≤ 8 * (k / 8) + 8)
   have c : ((256 : Nat) : Rat) = 256 := rfl
-  have g1 := fun r => Ex.parts_spec (r := r) game_check k1 k2 k3; have g2 := fun r => Ex.parts_spec (r := r) ours_check k1 k2 k3
+  have g1 := fun r => game_part (r := r) k1 k2 k3; have g2 := fun r => ours_part (r := r) k1 k2 k3
   have hi : k / 8 < 32 := by omega
   generalize k / 8 = i at *
   have w := List.all_eq_true.1 way_check i (List.mem_range.2 hi)

@@ -6,7 +6,27 @@ What `axisFits` checks for the constants of both kinds of worlds, by calculating
 
 namespace MeasureProof
 
-theorem consts_fit : ∀ lb < 2, ∀ a < 5, axisFits (consts lb) a = true := by decide +kernel
+theorem fit_00 : axisFits (consts 0) 0 = true := by decide +kernel
+theorem fit_01 : axisFits (consts 0) 1 = true := by decide +kernel
+theorem fit_02 : axisFits (consts 0) 2 = true := by decide +kernel
+theorem fit_03 : axisFits (consts 0) 3 = true := by decide +kernel
+theorem fit_04 : axisFits (consts 0) 4 = true := by decide +kernel
+theorem fit_10 : axisFits (consts 1) 0 = true := by decide +kernel
+theorem fit_11 : axisFits (consts 1) 1 = true := by decide +kernel
+theorem fit_12 : axisFits (consts 1) 2 = true := by decide +kernel
+theorem fit_13 : axisFits (consts 1) 3 = true := by decide +kernel
+theorem fit_14 : axisFits (consts 1) 4 = true := by decide +kernel
+theorem consts_fit : ∀ lb < 2, ∀ a < 5, axisFits (consts lb) a = true
+  | 0, _, 0, _ => fit_00
+  | 0, _, 1, _ => fit_01
+  | 0, _, 2, _ => fit_02
+  | 0, _, 3, _ => fit_03
+  | 0, _, 4, _ => fit_04
+  | 1, _, 0, _ => fit_10
+  | 1, _, 1, _ => fit_11
+  | 1, _, 2, _ => fit_12
+  | 1, _, 3, _ => fit_13
+  | 1, _, 4, _ => fit_14
 
 def linesFit (o : Nat → Pitch) (n : Nat) (T b : Rat) : Bool :=
   (List.range (2 * n)).all (fun i => decide (1 / 2 ≤ amp o i) && decide (amp o i ≤ 10000) && decide (0 ≤ freq o i) && decide (freq o i ≤ 1)) && decide (amps o (2 * n) + linesOff T b o (2 * n) ≤ T) &&

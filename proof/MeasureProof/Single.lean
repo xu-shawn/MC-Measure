@@ -45,6 +45,93 @@ theorem mul_div (a : Rat) (k : Nat) : a * pow k / pow k = a := by
 theorem nearest_int (n : Int) : nearest n = n := by
   unfold nearest; rw [Rat.floor_intCast, ite_eq_left (by grind)]
 
+/-! ## Rounding without large numbers
+
+`toSingle` is easy to reason about, but slow, and doubles are even slower like that. `quickly` gives the same numbers (`quickly_eq`), and the compiled
+code of `toSingle` and `toDouble` uses it. -/
+
+/-- rounding to `b` more bits than the first one, or to a multiple of 2^-E: `toSingle` for 23 and 149, and `toDouble` for 52 and 1100 -/
+def slowly (b E : Nat) (x : Rat) : Rat := let y := x * pow E; let e := (size y).floor.toNat.log2 - b; nearest (y / pow e) * pow e / pow E
+/-- the same, where the denominator is a power of 2 -/
+def quickly (b E : Nat) (x : Rat) : Rat :=
+  let k := x.den.log2
+  if x.den = 2 ^ k ∧ k ≤ E then
+    let d := x.num.natAbs.log2 - b
+    if d = 0 then x else mkRat (nearest (mkRat x.num (2 ^ d)) * (2 ^ d : Nat)) (2 ^ k)
+  else slowly b E x
+
+theorem log2_shift {n : Nat} (hn : n ≠ 0) (j : Nat) : (n * 2 ^ j).log2 = n.log2 + j := by
+  have h : n * 2 ^ j ≠ 0 := Nat.mul_ne_zero hn (by have := Nat.two_pow_pos j; omega)
+  rw [Nat.log2_eq_iff h]
+  have a := Nat.log2_self_le hn
+  have b := Nat.lt_log2_self (n := n)
+  rw [Nat.pow_add, show n.log2 + j + 1 = n.log2 + 1 + j by omega, Nat.pow_add]
+  exact ⟨Nat.mul_le_mul_right _ a, Nat.mul_lt_mul_of_pos_right b (Nat.two_pow_pos j)⟩
+
+theorem size_int (n : Int) (j : Nat) : (size (n * pow j)).floor.toNat = n.natAbs * 2 ^ j := by
+  have J := pow_pos j
+  have e : size ((n : Rat) * pow j) = ((n.natAbs * 2 ^ j : Nat) : Int) := by
+    rw [Rat.intCast_natCast, Rat.natCast_mul, ← Rat.intCast_natCast n.natAbs, show ((2 ^ j : Nat) : Rat) = pow j from rfl]
+    unfold size
+    rcases Int.le_total 0 n with h | h
+    · have h1 : (0 : Rat) ≤ n := by exact_mod_cast h
+      rw [ite_eq_left (Rat.mul_nonneg h1 (Rat.le_of_lt J)), show ((n.natAbs : Nat) : Int) = n by omega]
+    · have h1 : (0 : Rat) ≤ -(n : Rat) := by have : (n : Rat) ≤ 0 := by exact_mod_cast h
+                                             grind
+      have h2 := Rat.mul_nonneg h1 (Rat.le_of_lt J)
+      rw [show ((n.natAbs : Nat) : Int) = -n by omega, Rat.intCast_neg]
+      split <;> grind
+  rw [e, Rat.floor_intCast]; omega
+
+theorem quickly_eq (b E : Nat) (x : Rat) : slowly b E x = quickly b E x := by
+  unfold quickly
+  dsimp only
+  split
+  · rename_i h
+    obtain ⟨hk, hE⟩ := h
+    have hx : x = x.num / pow x.den.log2 := by
+      have := Rat.mkRat_self x; rw [Rat.mkRat_eq_div] at this
+      unfold pow; rw [← hk]; exact this.symm
+    generalize hK : x.den.log2 = k at *
+    generalize x.num = n at *
+    have E1 := pow_pos E
+    have e0 : pow E = pow k * pow (E - k) := by rw [← pow_add]; congr 1; omega
+    have hy : x * pow E = n * pow (E - k) := by rw [hx, e0, ← Rat.mul_assoc, div_mul]
+    unfold slowly
+    dsimp only
+    rw [hy, size_int]
+    have whole : ∀ e, e ≤ E - k → (nearest (n * pow (E - k) / pow e) : Rat) * pow e / pow E = x := by
+      intro e he
+      have : (n : Rat) * pow (E - k) / pow e = ((n * (2 ^ (E - k - e) : Nat) : Int) : Rat) := by
+        rw [show pow (E - k) = pow (E - k - e) * pow e by rw [← pow_add]; congr 1; omega, ← Rat.mul_assoc, mul_div]; unfold pow; push_cast; rfl
+      rw [this, nearest_int, ← this, div_mul, ← hy, mul_div]
+    rcases Nat.eq_zero_or_pos n.natAbs with h0 | h0
+    · rw [h0, Nat.zero_mul, show Nat.log2 0 = 0 from rfl, Nat.zero_sub, ite_eq_left rfl]
+      exact whole 0 (Nat.zero_le _)
+    · rw [log2_shift (by omega)]
+      split
+      · exact whole _ (by omega)
+      · generalize hd : n.natAbs.log2 - b = d at *
+        rw [show n.natAbs.log2 + (E - k) - b = d + (E - k) by omega, pow_add, Rat.mkRat_eq_div, Rat.mkRat_eq_div]
+        have q : (n : Rat) * pow (E - k) / (pow d * pow (E - k)) = n / ((2 ^ d : Nat) : Rat) := by
+          have := pow_pos (E - k); have := pow_pos d
+          show _ = (n : Rat) / pow d
+          rw [show (n : Rat) * pow (E - k) = (n / pow d) * (pow d * pow (E - k)) by rw [← Rat.mul_assoc, div_mul]]
+          exact Rat.mul_div_cancel (by have := Rat.mul_pos ‹0 < pow d› ‹0 < pow (E - k)›; grind)
+        rw [q]
+        have z : ∀ v : Rat, v * (pow d * pow (E - k)) / pow E = v * pow d / pow k := by
+          intro v
+          have := pow_pos (E - k); have := pow_pos k
+          rw [e0, show v * (pow d * pow (E - k)) = v * pow d / pow k * (pow k * pow (E - k)) by rw [← Rat.mul_assoc, ← Rat.mul_assoc, div_mul]]
+          exact Rat.mul_div_cancel (by have := Rat.mul_pos ‹0 < pow k› ‹0 < pow (E - k)›; grind)
+        rw [z]; unfold pow; push_cast; rfl
+  · rfl
+
+def quickSingle (x : Rat) : Rat := quickly 23 149 x
+@[csimp] theorem toSingle_quick : @toSingle = @quickSingle := funext fun x => quickly_eq 23 149 x
+
+/-! ## How near they are -/
+
 theorem nearest_near (z : Rat) : z - 1 / 2 ≤ nearest z ∧ nearest z ≤ z + 1 / 2 := by
   have h1 := Rat.floor_le z
   have h2 := Rat.lt_floor_add_one z

@@ -1,7 +1,7 @@
 name = "MeasureProof"
 defaultTargets = ["MeasureProof"]
 # no file needs more than this many MB
-weakLeanArgs = ["-M", "2500"]
+weakLeanArgs = ["-M", "1500"]
 
 [[lean_lib]]
 name = "MeasureProof"

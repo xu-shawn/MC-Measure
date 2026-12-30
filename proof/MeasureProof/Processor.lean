@@ -193,17 +193,58 @@ theorem single_twice {x : Rat} (h : IsSingle x) (k : Nat) : IsSingle ((2 ^ k : N
   obtain ⟨m, j, h1, h2, h3⟩ := h
   exact ⟨m, k + j, h1, h2, by rw [Rat.mul_assoc, h3, Nat.pow_add]; push_cast; grind⟩
 
-/-- **What a processor gets is possible.** (For a sum the numbers have to be floats or doubles, as adding 0 only changes nothing
-then) -/
+/-- **`one` rounds like a processor does**: the sums, `twice` and `frac` are the rounded results too, for numbers that are floats, or doubles -/
+theorem one_ieee :
+    (∀ a b, IsSingle a → IsSingle b → one.add a b = toSingle (a + b)) ∧ (∀ a b, toDouble b = b → one.add2 a b = toDouble (a + b)) ∧
+    (∀ k a, IsSingle a → one.twice k a = toSingle ((2 ^ k : Nat) * a)) ∧ (∀ a, IsSingle a → 0 ≤ a → one.frac a a.floor = toSingle (a - a.floor)) := by
+  refine ⟨fun a b ha hb => ?_, fun a b hb => ?_, fun k a ha => (single_same (single_twice ha k)).symm, fun a ha h0 => (single_same (single_frac ha h0)).symm⟩
+  · show (if a = 0 then b else if b = 0 then a else toSingle (a + b)) = _
+    split
+    · rename_i h; subst h; rw [Rat.zero_add, single_same hb]
+    · split
+      · rename_i h; subst h; rw [Rat.add_zero, single_same ha]
+      · rfl
+  · show (if a = 0 then b else toDouble (a + b)) = _
+    split
+    · rename_i h; subst h; rw [Rat.zero_add, hb]
+    · rfl
+
+/-! ## Every operation gives something that is possible -/
+
+theorem add_one (a b : Rat) : all.add a b (one.add a b) := by
+  show Sum a b (if a = 0 then b else if b = 0 then a else toSingle (a + b))
+  have same : ∀ x : Rat, Rounds x x := fun x k _ _ => by
+    rw [show x - x = 0 by grind, ab_zero]
+    have : (0 : Rat) ≤ (2 ^ k : Nat) := by exact_mod_cast Nat.zero_le _
+    grind
+  split
+  · rename_i h; subst h; exact ⟨by rw [Rat.zero_add]; exact same b, fun _ => rfl, fun h => h⟩
+  · split
+    · rename_i h; subst h; exact ⟨by rw [Rat.add_zero]; exact same a, fun h => h, fun _ => rfl⟩
+    · exact ⟨near_single _, fun h => absurd h (by assumption), fun h => absurd h (by assumption)⟩
+theorem add2_one (a b : Rat) : all.add2 a b (one.add2 a b) := by
+  show Rounds2 (a + b) (if a = 0 then b else toDouble (a + b)) ∧ (a = 0 → (if a = 0 then b else toDouble (a + b)) = b)
+  split
+  · rename_i h; subst h
+    refine ⟨?_, fun _ => rfl⟩
+    have := ab_nonneg b
+    unfold Rounds2; rw [show b - (0 + b) = 0 by grind, ab_zero, Rat.zero_add]; grind
+  · exact ⟨near_double _, fun h => absurd h (by assumption)⟩
+theorem sub_one (a b : Rat) : all.sub a b (one.sub a b) := near_single _
+theorem mul_one (a b : Rat) : all.mul a b (one.mul a b) := Or.inr (near_single _)
+theorem div_one (a b : Rat) : all.div a b (one.div a b) := near_single _
+theorem float_one (a : Rat) : all.float a (one.float a) := ⟨near_single _, keeps_of (toSingle_eq _)⟩
+theorem sub2_one (a b : Rat) : all.sub2 a b (one.sub2 a b) := near_double _
+theorem mul2_one (a b : Rat) : all.mul2 a b (one.mul2 a b) := ⟨near_double _, fun h => by subst h; show toDouble (0 * b) = 0; rw [Rat.zero_mul]; decide +kernel⟩
+theorem twice_one (k : Nat) (a : Rat) : all.twice k a (one.twice k a) := rfl
+theorem frac_one (a b : Rat) : all.frac a b (one.frac a b) := rfl
+theorem frac2_one (a b : Rat) : all.frac2 a b (one.frac2 a b) := ⟨near_double _, keeps_of (toDouble_eq _)⟩
+
+/-- **What a processor gets is possible** -/
 theorem one_all :
-    (∀ a b, IsSingle a → IsSingle b → all.add a b (one.add a b)) ∧ (∀ a b, all.sub a b (one.sub a b)) ∧ (∀ a b, all.mul a b (one.mul a b)) ∧ (∀ a b, all.div a b (one.div a b)) ∧
-    (∀ a, all.float a (one.float a)) ∧ (∀ a b, toDouble b = b → all.add2 a b (one.add2 a b)) ∧ (∀ a b, all.sub2 a b (one.sub2 a b)) ∧ (∀ a b, all.mul2 a b (one.mul2 a b)) ∧
-    (∀ k a, IsSingle a → all.twice k a (one.twice k a)) ∧ (∀ a, IsSingle a → 0 ≤ a → all.frac a a.floor (one.frac a a.floor)) ∧ (∀ a b, all.frac2 a b (one.frac2 a b)) :=
-  ⟨fun a b ha hb => ⟨near_single _, fun h => by subst h; show toSingle (0 + b) = b; rw [Rat.zero_add]; exact single_same hb,
-      fun h => by subst h; show toSingle (a + 0) = a; rw [Rat.add_zero]; exact single_same ha⟩,
-    fun _ _ => near_single _, fun _ _ => Or.inr (near_single _), fun _ _ => near_single _, fun _ => ⟨near_single _, keeps_of (toSingle_eq _)⟩,
-    fun a b hb => ⟨near_double _, fun h => by subst h; show toDouble (0 + b) = b; rw [Rat.zero_add]; exact hb⟩, fun _ _ => near_double _,
-    fun a b => ⟨near_double _, fun h => by subst h; show toDouble (0 * b) = 0; rw [Rat.zero_mul]; decide +kernel⟩,
-    fun k _ ha => single_same (single_twice ha k), fun _ ha h0 => single_same (single_frac ha h0), fun _ _ => ⟨near_double _, keeps_of (toDouble_eq _)⟩⟩
+    (∀ a b, all.add a b (one.add a b)) ∧ (∀ a b, all.sub a b (one.sub a b)) ∧ (∀ a b, all.mul a b (one.mul a b)) ∧ (∀ a b, all.div a b (one.div a b)) ∧
+    (∀ a, all.float a (one.float a)) ∧ (∀ a b, all.add2 a b (one.add2 a b)) ∧ (∀ a b, all.sub2 a b (one.sub2 a b)) ∧ (∀ a b, all.mul2 a b (one.mul2 a b)) ∧
+    (∀ k a, all.twice k a (one.twice k a)) ∧ (∀ a b, all.frac a b (one.frac a b)) ∧ (∀ a b, all.frac2 a b (one.frac2 a b)) :=
+  ⟨add_one, sub_one, mul_one, div_one, float_one, add2_one, sub2_one, mul2_one, twice_one, frac_one, frac2_one⟩
 
 end MeasureProof
