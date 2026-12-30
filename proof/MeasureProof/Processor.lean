@@ -189,17 +189,21 @@ theorem single_frac {x : Rat} (h : IsSingle x) (h0 : 0 ≤ x) : IsSingle (x - x.
     have z : x - x.floor = 0 := by rw [e, Rat.floor_intCast]; grind
     rw [z]; exact ⟨0, 0, by decide, by decide, by decide +kernel⟩
 
+theorem single_twice {x : Rat} (h : IsSingle x) (k : Nat) : IsSingle ((2 ^ k : Nat) * x) := by
+  obtain ⟨m, j, h1, h2, h3⟩ := h
+  exact ⟨m, k + j, h1, h2, by rw [Rat.mul_assoc, h3, Nat.pow_add]; push_cast; grind⟩
+
 /-- **What a processor gets is possible.** (For a sum the numbers have to be floats or doubles, as adding 0 only changes nothing
 then) -/
 theorem one_all :
     (∀ a b, IsSingle a → IsSingle b → all.add a b (one.add a b)) ∧ (∀ a b, all.sub a b (one.sub a b)) ∧ (∀ a b, all.mul a b (one.mul a b)) ∧
     (∀ a, all.float a (one.float a)) ∧ (∀ a b, toDouble b = b → all.add2 a b (one.add2 a b)) ∧ (∀ a b, all.sub2 a b (one.sub2 a b)) ∧ (∀ a b, all.mul2 a b (one.mul2 a b)) ∧
-    (∀ a, IsSingle a → 0 ≤ a → all.frac a a.floor (one.frac a a.floor)) ∧ (∀ a b, all.frac2 a b (one.frac2 a b)) :=
+    (∀ k a, IsSingle a → all.twice k a (one.twice k a)) ∧ (∀ a, IsSingle a → 0 ≤ a → all.frac a a.floor (one.frac a a.floor)) ∧ (∀ a b, all.frac2 a b (one.frac2 a b)) :=
   ⟨fun a b ha hb => ⟨near_single _, fun h => by subst h; show toSingle (0 + b) = b; rw [Rat.zero_add]; exact single_same hb,
       fun h => by subst h; show toSingle (a + 0) = a; rw [Rat.add_zero]; exact single_same ha⟩,
     fun _ _ => near_single _, fun _ _ => Or.inr (near_single _), fun _ => ⟨near_single _, keeps_of (toSingle_eq _)⟩,
     fun a b hb => ⟨near_double _, fun h => by subst h; show toDouble (0 + b) = b; rw [Rat.zero_add]; exact hb⟩, fun _ _ => near_double _,
     fun a b => ⟨near_double _, fun h => by subst h; show toDouble (0 * b) = 0; rw [Rat.zero_mul]; decide +kernel⟩,
-    fun _ ha h0 => single_same (single_frac ha h0), fun _ _ => ⟨near_double _, keeps_of (toDouble_eq _)⟩⟩
+    fun k _ ha => single_same (single_twice ha k), fun _ ha h0 => single_same (single_frac ha h0), fun _ _ => ⟨near_double _, keeps_of (toDouble_eq _)⟩⟩
 
 end MeasureProof

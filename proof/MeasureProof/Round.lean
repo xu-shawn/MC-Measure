@@ -15,8 +15,8 @@ namespace MeasureProof
 /-- 2^-24, the most that rounding changes a number, as a part of it -/
 def u : Rat := 1 / 16777216
 
-/-- `r` is `x` rounded to a float: for a number up to 2^e the error is at most 2^(e - 25). Only used for numbers up to 2^20 -/
-def Rounds (x r : Rat) : Prop := ∀ k ≤ 40, ab x ≤ (2 ^ k : Nat) / 1048576 → ab (r - x) ≤ (2 ^ k : Nat) / 1048576 / 33554432
+/-- `r` is `x` rounded to a float: for a number up to 2^e the error is at most 2^(e - 25). Only used for numbers up to 2^24 -/
+def Rounds (x r : Rat) : Prop := ∀ k ≤ 44, ab x ≤ (2 ^ k : Nat) / 1048576 → ab (r - x) ≤ (2 ^ k : Nat) / 1048576 / 33554432
 
 /-- the same for doubles, but not as exact as it could be for small numbers -/
 def Rounds2 (x r : Rat) : Prop := ab (r - x) ≤ (ab x + 1) / 9007199254740992
@@ -36,6 +36,8 @@ structure Arith (m : Type → Type) where
   add2 : Rat → Rat → m Rat
   sub2 : Rat → Rat → m Rat
   mul2 : Rat → Rat → m Rat
+  /-- `2^k` times a number, which is exact -/
+  twice : Nat → Rat → m Rat
   frac : Rat → Rat → m Rat
   frac2 : Rat → Rat → m Rat
 
@@ -58,6 +60,7 @@ def all : Arith Can where
   add2 a b := fun r => Rounds2 (a + b) r ∧ (a = 0 → r = b)
   sub2 a b := Rounds2 (a - b)
   mul2 a b := fun r => Rounds2 (a * b) r ∧ (a = 0 → r = 0)
+  twice k a := fun r => r = (2 ^ k : Nat) * a
   frac a b := fun r => r = a - b
   frac2 a b := fun r => Rounds2 (a - b) r ∧ Keeps (a - b) r
 
@@ -73,6 +76,7 @@ def one : Arith Id where
   add2 a b := toDouble (a + b)
   sub2 a b := toDouble (a - b)
   mul2 a b := toDouble (a * b)
+  twice k a := toSingle ((2 ^ k : Nat) * a)
   frac a b := toSingle (a - b)
   frac2 a b := toDouble (a - b)
 
@@ -149,8 +153,8 @@ theorem near_single (x : Rat) : Rounds x (toSingle x) := by
 def speck : Rat := 1 / 35184372088832
 
 /-- the error is at most `u` times the number -/
-theorem Rounds.part {x r : Rat} (h : Rounds x r) (hx : ab x ≤ 1048576) : ab (r - x) ≤ u * ab x + speck := by
-  have key : ∀ k ≤ 40, ab x ≤ (2 ^ k : Nat) / 1048576 → ∃ j ≤ 40, ab x ≤ (2 ^ j : Nat) / 1048576 ∧ (j = 0 ∨ ((2 ^ j : Nat) : Rat) / 1048576 / 2 ≤ ab x) := by
+theorem Rounds.part {x r : Rat} (h : Rounds x r) (hx : ab x ≤ 16777216) : ab (r - x) ≤ u * ab x + speck := by
+  have key : ∀ k ≤ 44, ab x ≤ (2 ^ k : Nat) / 1048576 → ∃ j ≤ 44, ab x ≤ (2 ^ j : Nat) / 1048576 ∧ (j = 0 ∨ ((2 ^ j : Nat) : Rat) / 1048576 / 2 ≤ ab x) := by
     intro k
     induction k with
     | zero => intro _ h; exact ⟨0, by omega, h, Or.inl rfl⟩
@@ -161,7 +165,7 @@ theorem Rounds.part {x r : Rat} (h : Rounds x r) (hx : ab x ≤ 1048576) : ab (r
       · refine ⟨k + 1, hk, h, Or.inr ?_⟩
         have e : ((2 ^ (k + 1) : Nat) : Rat) = 2 * (2 ^ k : Nat) := by rw [Nat.pow_succ]; push_cast; grind
         rw [e]; grind
-  obtain ⟨j, j1, j2, j3⟩ := key 40 (by omega) (by rw [show ((2 ^ 40 : Nat) : Rat) / 1048576 = 1048576 by decide +kernel]; exact hx)
+  obtain ⟨j, j1, j2, j3⟩ := key 44 (by omega) (by rw [show ((2 ^ 44 : Nat) : Rat) / 1048576 = 16777216 by decide +kernel]; exact hx)
   have := h j j1 j2
   have := ab_nonneg x
   unfold u speck
@@ -171,7 +175,7 @@ theorem Rounds.part {x r : Rat} (h : Rounds x r) (hx : ab x ≤ 1048576) : ab (r
     rw [e] at this; grind
   · grind
 
-theorem near_of_exact {x r : Rat} (h : r = x ∨ Rounds x r) (hx : ab x ≤ 1048576) : ab (r - x) ≤ u * ab x + speck := by
+theorem near_of_exact {x r : Rat} (h : r = x ∨ Rounds x r) (hx : ab x ≤ 16777216) : ab (r - x) ≤ u * ab x + speck := by
   rcases h with h | h
   · rw [h, show x - x = 0 by grind, ab_zero]
     have := ab_nonneg x; unfold u speck; grind
@@ -287,7 +291,7 @@ theorem round_spec {l h e v : Rat} {b : Box} (hb : round l h e = some b) (h0 : l
     · rw [h, show w - w = 0 by grind, ab_zero] at a1
       have : (0 : Rat) ≤ (2 ^ j : Nat) := by exact_mod_cast Nat.zero_le _
       rw [h]; grind
-    · have := h j j1 (by grind); grind
+    · have := h j (by omega) (by grind); grind
   · cases hb
 
 theorem min_le1 (x y : Rat) : min x y ≤ x := by rcases min_cases x y with ⟨h, e⟩ | ⟨h, e⟩ <;> rw [e] <;> grind
