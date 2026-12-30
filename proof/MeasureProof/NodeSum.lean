@@ -39,7 +39,7 @@ theorem node_place {h : Nat} (hh : h = 4 ∨ h = 8) (f origin : Rat) (t : Int) (
   · rw [show 8 / 4 = 2 from rfl, show ((4 : Nat) : Rat) = 4 from rfl]; push_cast; grind
   · rw [show 8 / 8 = 1 from rfl, show ((8 : Nat) : Rat) = 8 from rfl]; push_cast; grind
 
-theorem node_at {h : Nat} (hh : h = 4 ∨ h = 8) {f origin x : Rat} {t : Int} {b k : Nat} (hf : 0 ≤ f) (f1 : f ≤ 1) (ht : Near t) (hb : b < 8) (hk : k < 5) (ho : 0 ≤ origin ∧ origin ≤ 256)
+theorem node_where {h : Nat} (hh : h = 4 ∨ h = 8) {f origin x : Rat} {t : Int} {b k : Nat} (hf : 0 ≤ f) (f1 : f ≤ 1) (ht : Near t) (hb : b < 8) (hk : k < 5) (ho : 0 ≤ origin ∧ origin ≤ 256)
     (hx : nodeAt all (nodeStart t h) h f origin (nodeOf h b k) x) : ab (x - (mid0 f origin t b + f * h * ((k : Rat) - 2))) ≤ splitOff f reach := by
   rw [← node_place hh]
   have hs : ab (nodeStart t h) + 51 ≤ reach := by
@@ -127,7 +127,7 @@ theorem node_octave {amp f : Rat} {p : Perlin} {h : Nat} (hh : h = 4 ∨ h = 8) 
     (hr : nodeOctave all amp f h p (nodeStart tx h) (nodeStart tz h) (nodeOf h bx i) (nodeOf h bz j) r) : ab (r - amp * p.field.at X p.b Z) ≤ amp * nodeOff f := by
   obtain ⟨x, h1, z, h2, q, h3, a, h4, b, h5, h6⟩ := hr
   have ox := hp.a; have oz := hp.c
-  have ex := node_at hh hf f1 hx hbx hi hp.a h1; have ez := node_at hh hf f1 hz hbz hj hp.c h2
+  have ex := node_where hh hf f1 hx hbx hi hp.a h1; have ez := node_where hh hf f1 hz hbz hj hp.c h2
   obtain ⟨T, M, E, o, hT⟩ := products_near hs p.field_two (D := splitOff f reach + 2 * u2) (X := X) (Z := Z) (by have := ab_via x (mid0 f p.a tx bx + f * h * ((i : Rat) - 2)) X; grind)
     (by have := ab_via z (mid0 f p.c tz bz + f * h * ((j : Rat) - 2)) Z; grind) h3
   have s0 := hs.pos; have s1 := hs.hi; have s2 := hs.lo
