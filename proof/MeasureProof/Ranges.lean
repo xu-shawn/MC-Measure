@@ -41,6 +41,18 @@ def blockRange (p : Piece) (ru rv : Rat) : m Span := do
   let y ← poly A (fun l k => if l + k = 0 then 0 else ab (p.c l k)) ru rv
   let y ← A.add (← A.mul y (← A.float (100001 / 100000))) p.e
   bothSides A (p.c 0 0) y
+
+/-- the ranges for a cell: a polynomial alone -/
+def polyRange (p : Piece) (tu tv : Rat) : m Span := do bothSides A (← poly A p.c tu tv) p.e
+/-- a polynomial and more octaves, that are `v` together -/
+def coarseRange (p : Piece) (tu tv v : Rat) : m Span := do bothSides A (← A.add (← poly A p.c tu tv) v) p.e
+/-- the same for the second polynomial when some of the octaves after `end` are still missing, in `cell_states` and in `cell_depths`. `r0` and `r1` are `rest` before and after -/
+def stepRange (p : Piece) (r0 r1 tu tv v : Rat) : m Span := do
+  let y ← A.add (← poly A p.c tu tv) v
+  bothSides A y (← A.add (← A.sub p.e r0) r1)
+def finerRange (p : Piece) (r0 r1 tu tv v : Rat) : m Span := do
+  let y ← A.add (← poly A p.c tu tv) v
+  bothSides A y (← A.add p.e (← A.sub r1 r0))
 end
 
 /-! ## What the errors add up to -/
@@ -275,4 +287,25 @@ theorem fitAxis_off (hw : w.Ok) (hl : LinesFit w.k.shift w.k.ns shiftMost reach)
       show ab (_ - (_ + 0)) ≤ _
       rw [Rat.add_zero, Rat.add_zero]; exact low c hc b1 b2 t1 t2
 end
+
+/-! ## Ranges -/
+
+theorem bothSides_has {x e v D B : Rat} {s : Span} (h : bothSides all x e s) (hx : ab (x - v) ≤ D) (hb : ab x + ab e ≤ B) (B1 : B ≤ 4294967296) (hD : D + (u * B + speck) ≤ e) : s.has v := by
+  obtain ⟨l, h1, r, h2, rfl⟩ := h
+  have a1 := ab_sub x e; have a2 := ab_add x e
+  have b1 := h1.part (by grind); have b2 := h2.near.part (by grind)
+  have c1 := Rat.mul_le_mul_of_nonneg_left (show ab (x - e) ≤ B by grind) (Rat.le_of_lt u_pos)
+  have c2 := Rat.mul_le_mul_of_nonneg_left (show ab (x + e) ≤ B by grind) (Rat.le_of_lt u_pos)
+  rw [ab_le] at hx b1 b2
+  constructor <;> dsimp only <;> grind
+
+/-- **A range is wide enough**: `x` is its middle and should be `X`. That is `S + off` away from the exact value `V` at most, but for `t`, that isn't over `r`. And `e` is what is on both sides -/
+theorem has_of {k : Consts} {a : Nat} {xE eE : Est} {x X e S V v t r slk off : Rat} {s : Span} (h : bothSides all x e s) (hx : xE.Of x X) (hX : ab (X - (V - t)) ≤ S + off) (ht : ab t ≤ r) (he : eE.Of e (S + slk + r))
+    (hv : (gameEst k a).Of v V) (hn : needed k a xE eE off ≤ slk) (hB : xE.m + xE.e + (eE.m + eE.e) ≤ 4294967296) : s.has v := by
+  have b1 := hx.abs; have b2 := he.abs
+  refine bothSides_has h (D := xE.e + S + off + r + (gameEst k a).e) ?_ (add_le b1 b2) hB ?_
+  · have c1 := hx.off; have c2 := hv.off
+    rw [ab_le] at c1 c2 hX ht ⊢; constructor <;> grind
+  · have c3 := ab_le.1 he.off; unfold needed at hn; grind
+
 end MeasureProof
