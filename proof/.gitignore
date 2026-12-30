@@ -1,2 +1,6 @@
 .lake/
 export
+traced.c
+trace4
+trace8
+tracefill

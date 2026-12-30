@@ -3,3 +3,7 @@ defaultTargets = ["MeasureProof"]
 
 [[lean_lib]]
 name = "MeasureProof"
+
+[[lean_exe]]
+name = "replay"
+root = "Replay"

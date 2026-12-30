@@ -86,7 +86,7 @@ def beginBlock (F : Floats) (t : Target) (r : Views) (b : Nat) : Begun :=
 /-- what `patch_blocks` has in `s->state` for lane `k` of a vector with the cells `c` in block `b` -/
 def cellAt (F : Floats) (n : Nat) (t : Target) (r : Views) (v : Nat → Cell → Rat) (b : Nat) (c : Nat → Cell) (k : Nat) : Nat :=
   let g := beginBlock F t r b
-  let s := if g.opn then cellStates n t.plan r v b c k else g.state.getD 0
+  let s := if g.opn then lane (cellStates n t.plan r v b c) k else g.state.getD 0
   if g.deep then cellDepth F t r g.rivals (c k) s else s
 
 /-! ## Which biome is closest -/
@@ -756,7 +756,7 @@ theorem cellAt_spec (hp : t.leaf = none → PlanOk F t.plan fun w => stateOf sur
   unfold cellAt
   dsimp only
   generalize beginBlock F t r b = g at *
-  have surf : g.opn = true → cellStates n t.plan r v b c k = stateOf surface t.biome (npOf (fun a => v a (c k)) (dep (c k))) ∨ cellStates n t.plan r v b c k = NONE := by
+  have surf : g.opn = true → lane (cellStates n t.plan r v b c) k = stateOf surface t.biome (npOf (fun a => v a (c k)) (dep (c k))) ∨ lane (cellStates n t.plan r v b c) k = NONE := by
     intro h
     rw [← surface_depth t.biome _ (dep (c k))]
     exact cellStates_spec (hp (g3 h)) hr hk hc hb hv.is

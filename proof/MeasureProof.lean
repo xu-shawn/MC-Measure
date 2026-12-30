@@ -14,8 +14,15 @@ import MeasureProof.Tile
 - Tile: whole tiles and the measurement
 
 What is proven is about a model of the C code: functions that do the same as the ones in C, which are named in the comments.
-`make` checks the proofs and that the tables are the ones in C. Maps of all biomes (`biome` -1 and `step` over 1) are not in it.
+`make` checks the proofs and that the tables are the ones in C, and then it runs the model and the C code on the same numbers
+(Replay.lean). Maps of all biomes (`biome` -1 and `step` over 1) are not in it.
 
 It is assumed that every range in tile.c has the number from cubiomes in it (`Views.Sound`), which is what check.c tests, and
 that there are no caves where `target_init` says so (`Setting.air`). That cubiomes finds the same biomes as the game isn't
 part of this. -/
+
+/-- info: 'MeasureProof.measure_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms MeasureProof.measure_correct
+
+/-- info: 'MeasureProof.closest_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms MeasureProof.closest_eq

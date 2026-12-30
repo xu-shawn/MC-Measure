@@ -3,9 +3,10 @@
 
 CORE = generator layers biomenoise biomes noise terrainnoise
 
-# checks all proofs, and that they are about the numbers in the C sources
+# checks all proofs, that they are about the numbers in the C sources, and that the model does the same as the C code
 all: same
 	lake build
+	$(MAKE) replay
 
 export: export.c $(wildcard ../*.c ../*.h ../lib/*.h ../lib/*.c ../lib/tables/*.h)
 	$(CC) -O1 -ffp-contract=off -fwrapv -w -I../lib export.c $(CORE:%=../lib/%.c) -o export -lm -lpthread
@@ -16,7 +17,24 @@ tables: export
 same: export
 	./export | cmp - MeasureProof/Tables.lean
 
-clean:
-	rm -rf export .lake
+# tile.c with the calls that trace.c looks at
+traced.c: ../tile.c
+	awk '/^static void cell_states/ { print "static vi seen_settle(int at, Scratch *s, int i, vf x, vf err);\nstatic int seen_dig(Scratch *s, int i, Span *x);"; inside = 1 } \
+	inside { while (sub(/settle\(s, i, /, "seen_settle(" n + 1 ", s, i, ")) n++ } /^}/ { inside = 0 } \
+	sub(/if \(dig\(s, i, x\)\)/, "if (seen_dig(s, i, x))") { m++ } { print } END { exit n != 5 || m != 1 }' $< > $@ || (rm $@; false)
 
-.PHONY: all tables same clean
+trace4 trace8: trace.c traced.c $(wildcard ../*.c ../*.h ../lib/*.h ../lib/*.c ../lib/tables/*.h)
+	$(CC) -O2 -ffp-contract=off -fwrapv -w -I.. -I../lib $(if $(filter trace8,$@),-mavx2 -mfma -mpopcnt -mbmi) trace.c $(CORE:%=../lib/%.c) -o $@ -lm -lpthread
+
+tracefill: tracefill.c $(wildcard ../*.c ../*.h ../lib/*.h ../lib/*.c ../lib/tables/*.h)
+	$(CC) -O2 -ffp-contract=off -fwrapv -w -I../lib tracefill.c ../fast.c ../png.c $(CORE:%=../lib/%.c) -o $@ -lm -lpthread
+
+# the C code and the model with the same numbers
+replay: tracefill trace4 $(if $(shell grep -m 1 avx2 /proc/cpuinfo 2>/dev/null),trace8)
+	lake build replay
+	for t in $^; do ./$$t | .lake/build/bin/replay || exit 1; done
+
+clean:
+	rm -rf export traced.c trace4 trace8 tracefill .lake
+
+.PHONY: all tables same replay clean

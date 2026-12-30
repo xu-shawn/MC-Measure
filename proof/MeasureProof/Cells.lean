@@ -4,7 +4,7 @@ import MeasureProof.Plan
 
 This follows `band`, `block_states`, `settle`, `find_bands` and `cell_states` in tile.c, for one block and for one vector of
 cells at a time. The lists in C only keep the vectors that still have an unknown cell, and no vector has an influence on
-another one. A vector is a function from the number of the lane here, for the lanes below `n` (`VL`, 4 or 8).
+another one. A vector is an array here, with `n` lanes (`VL`, 4 or 8).
 
 How the ranges are calculated isn't in here. `Views` has all that the code compares with something, and `Views.Sound` says
 that the value from cubiomes is in every one of them. That is what check.c tests.
@@ -55,6 +55,13 @@ structure Views.Sound (r : Views) (v : Nat → Cell → Rat) (d : Cell → Int) 
   stage : ∀ m < 4, ∀ a < 5, ∀ c : Cell, c.InTile → (r.stage m a c).has (v a c)
   blockDepth : ∀ x, ∀ c : Cell, c.InTile → (∀ a < 5, (x a).has (v a c)) → (r.blockDepth c.block x).hasInt (d c)
   stageDepth : ∀ m < 4, ∀ x, ∀ c : Cell, c.InTile → (∀ a < 5, (x a).has (v a c)) → (r.stageDepth m c x).hasInt (d c)
+
+/-- the vector with these lanes, and a lane of a vector -/
+def lanes {α : Type} (n : Nat) (f : Nat → α) : Array α := (Array.range n).map f
+def lane {α : Type} [Inhabited α] (x : Array α) (k : Nat) : α := x.getD k default
+
+theorem lane_lanes {α : Type} [Inhabited α] {n k : Nat} (hk : k < n) (f : Nat → α) : lane (lanes n f) k = f k := by
+  unfold lane lanes; simp [Array.getD, hk]
 
 /-- `any`, for a vector with `n` lanes -/
 def anyLane (n : Nat) (m : Nat → Bool) : Bool := (List.range n).any m
@@ -107,8 +114,8 @@ def blockState (p : Plan) (r : Views) (b : Nat) : Option Nat :=
 
 /-- `find_bands` for a vector with the cells `c`: the bands that are added to `idx`. `l` and `h` are those of the block.
 `v` is what `ask_cubiomes` gives -/
-def findBands (n : Nat) (p : Plan) (r : Views) (v : Nat → Cell → Rat) (c : Nat → Cell) (a l h : Nat) (state : Nat → Nat) : Nat → Nat :=
-  let differ := fun (s : Cell → Span) k => band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && state k == NONE
+def findBands (n : Nat) (p : Plan) (r : Views) (v : Nat → Cell → Rat) (c : Nat → Cell) (a l h : Nat) (state : Array Nat) : Nat → Nat :=
+  let differ := fun (s : Cell → Span) k => band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && lane state k == NONE
   if l < h then
     if anyLane n (differ (r.rough a)) then
       if r.fine a && !anyLane n (differ (r.coarse a)) then fun k => band (r.coarse a (c k)).lo (p.e a) l h
@@ -123,38 +130,38 @@ def settleEdge (p : Plan) (q : List Nat) (x : Span) (y : Nat × Nat × Bool) (k 
   if d = y.1 then y else (d, if e ≤ x.lo then d else y.2.1, y.2.2 && (decide (e ≤ x.lo) == decide (e ≤ x.hi)))
 
 /-- `settle`: the new states of a vector if continentalness is in the ranges `x` -/
-def settle (n : Nat) (p : Plan) (idx : Nat → List Nat) (x : Nat → Span) (state : Nat → Nat) : Nat → Nat :=
-  match (List.range n).find? (state · == NONE) with
+def settle (n : Nat) (p : Plan) (idx : Array (List Nat)) (x : Nat → Span) (state : Array Nat) : Array Nat :=
+  match (List.range n).find? (lane state · == NONE) with
   | none => state
   | some f =>
-    if (List.range n).all fun k => state k != NONE || idx k == idx f then fun k =>
-      let y := (List.range (p.ne C)).foldl (settleEdge p (idx f) (x k)) (p.row (idx f) 0, p.row (idx f) 0, state k == NONE)
-      if y.2.2 then y.2.1 else state k
-    else fun k =>
-      if state k = NONE then
+    if (List.range n).all fun k => lane state k != NONE || lane idx k == lane idx f then lanes n fun k =>
+      let y := (List.range (p.ne C)).foldl (settleEdge p (lane idx f) (x k)) (p.row (lane idx f) 0, p.row (lane idx f) 0, lane state k == NONE)
+      if y.2.2 then y.2.1 else lane state k
+    else lanes n fun k =>
+      if lane state k = NONE then
         let frm := band (x k).lo (p.e C) 0 (p.ne C)
         let to := band (x k).hi (p.e C) 0 (p.ne C)
-        let c := p.row (idx k) frm
-        if (upTo frm to).all fun l => p.row (idx k) l == c then c else state k
-      else state k
+        let c := p.row (lane idx k) frm
+        if (upTo frm to).all fun l => p.row (lane idx k) l == c then c else lane state k
+      else lane state k
 
 /-- one round in `cell_states`, for the climate value `a`: `idx` and `state` -/
-def cellRound (n : Nat) (p : Plan) (r : Views) (v : Nat → Cell → Rat) (b : Nat) (c : Nat → Cell) (x : (Nat → List Nat) × (Nat → Nat)) (a : Nat) :
-    (Nat → List Nat) × (Nat → Nat) :=
-  if anyLane n (x.2 · == NONE) then
-    let j := findBands n p r v c a (blockLo p r a b) (blockHi p r a b) x.2
-    (fun k => x.1 k ++ [j k], fun k => p.known (x.1 k ++ [j k]))
+def cellRound (n : Nat) (p : Plan) (r : Views) (v : Nat → Cell → Rat) (b : Nat) (c : Nat → Cell) (x : Array (List Nat) × Array Nat) (a : Nat) :
+    Array (List Nat) × Array Nat :=
+  if anyLane n (lane x.2 · == NONE) then
+    let idx := lanes n fun k => lane x.1 k ++ [findBands n p r v c a (blockLo p r a b) (blockHi p r a b) x.2 k]
+    (idx, lanes n fun k => p.known (lane idx k))
   else x
 
 /-- `cell_states` for a vector with the cells `c`, that are in block `b` -/
-def cellStates (n : Nat) (p : Plan) (r : Views) (v : Nat → Cell → Rat) (b : Nat) (c : Nat → Cell) : Nat → Nat :=
-  let x := if p.ax.all fun a => blockLo p r a b == blockHi p r a b then ((fun _ => p.ax.map (blockLo p r · b)), fun _ => NONE)
-    else p.ax.foldl (cellRound n p r v b c) (fun _ => [], fun _ => NONE)
+def cellStates (n : Nat) (p : Plan) (r : Views) (v : Nat → Cell → Rat) (b : Nat) (c : Nat → Cell) : Array Nat :=
+  let x := if p.ax.all fun a => blockLo p r a b == blockHi p r a b then (lanes n fun _ => p.ax.map (blockLo p r · b), lanes n fun _ => NONE)
+    else p.ax.foldl (cellRound n p r v b c) (lanes n fun _ => [], lanes n fun _ => NONE)
   if p.ne C = 0 then x.2
   else
     let s := r.steps.foldl (fun s y => settle n p x.1 (fun k => y (c k)) s) x.2
     let s := settle n p x.1 (fun k => r.all C (c k)) s
-    settle n p x.1 (fun k => let w := if s k = NONE then v C (c k) else r.value C (c k); ⟨w, w⟩) s
+    settle n p x.1 (fun k => let w := if lane s k = NONE then v C (c k) else r.value C (c k); ⟨w, w⟩) s
 
 /-! ## Bands -/
 
@@ -402,9 +409,9 @@ def Lane (p : Plan) (S : (Nat → Rat) → Nat) (d l : List Nat) (w : Nat → Ra
 
 /-- `find_bands` finds the right band for a lane that isn't known yet, and one of those of the block for the others -/
 theorem findBands_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} {d : Cell → Int} (hr : r.Sound v d) {b : Nat} {c : Nat → Cell}
-    {k : Nat} (hk : k < n) (hc : (c k).InTile) (hb : (c k).block = b) (hw : ∀ a < 5, F.is (v a (c k))) {a : Nat} (ha : a < 5) (state : Nat → Nat) :
+    {k : Nat} (hk : k < n) (hc : (c k).InTile) (hb : (c k).block = b) (hw : ∀ a < 5, F.is (v a (c k))) {a : Nat} (ha : a < 5) (state : Array Nat) :
     let j := findBands n p r v c a (blockLo p r a b) (blockHi p r a b) state k
-    j ≤ p.ne a ∧ (state k = NONE → j = p.bandAt (fun a => v a (c k)) a) := by
+    j ≤ p.ne a ∧ (lane state k = NONE → j = p.bandAt (fun a => v a (c k)) a) := by
   have hin : InBlock r b fun a => v a (c k) := fun a ha => by rw [← hb]; exact hr.block a ha (c k) hc
   obtain ⟨h1, h2, h3⟩ := block_bands_spec p hin ha
   generalize blockLo p r a b = l at *
@@ -413,8 +420,8 @@ theorem findBands_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} 
   rw [← reached_eq] at h1 h2 ⊢
   have full : band (v a (c k)) (p.e a) l h = reached (p.e a) (v a (c k)) := band_part (hp.edge a ha _ (hw a ha)) h1 h2 h3
   -- a range where both ends are in the same band
-  have squeeze : ∀ (s : Cell → Span) (y : Rat), (s (c k)).has (v a (c k)) → (s (c k)).has y → state k = NONE →
-      (band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && state k == NONE) = false →
+  have squeeze : ∀ (s : Cell → Span) (y : Rat), (s (c k)).has (v a (c k)) → (s (c k)).has y → lane state k = NONE →
+      (band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && lane state k == NONE) = false →
       band y (p.e a) l h = reached (p.e a) (v a (c k)) := by
     intro s y h4 h5 h6 h7
     rw [h6] at h7
@@ -423,8 +430,8 @@ theorem findBands_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} 
     have g1 := band_mono h4.1 (p.e a) l h; have g2 := band_mono h4.2 (p.e a) l h
     have g3 := band_mono h5.1 (p.e a) l h; have g4 := band_mono h5.2 (p.e a) l h
     omega
-  have none_differs : ∀ (s : Cell → Span), anyLane n (fun k => band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && state k == NONE) = false →
-      (band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && state k == NONE) = false := by
+  have none_differs : ∀ (s : Cell → Span), anyLane n (fun k => band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && lane state k == NONE) = false →
+      (band (s (c k)).lo (p.e a) l h != band (s (c k)).hi (p.e a) l h && lane state k == NONE) = false := by
     intro s h4
     unfold anyLane at h4
     rw [List.any_eq_false] at h4
@@ -457,9 +464,9 @@ theorem exts_length {n : Nat → Nat} : ∀ {l s : List Nat}, s ∈ exts n l →
 
 theorem cellRound_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} {dep : Cell → Int} (hr : r.Sound v dep) {b : Nat} {c : Nat → Cell}
     {k : Nat} (hk : k < n) (hc : (c k).InTile) (hb : (c k).block = b) (hw : ∀ a < 5, F.is (v a (c k))) :
-    ∀ (l d : List Nat), p.ax = d ++ l → ∀ x : (Nat → List Nat) × (Nat → Nat), Lane p S d l (fun a => v a (c k)) (x.1 k) (x.2 k) →
+    ∀ (l d : List Nat), p.ax = d ++ l → ∀ x : Array (List Nat) × Array Nat, Lane p S d l (fun a => v a (c k)) (lane x.1 k) (lane x.2 k) →
       let y := l.foldl (cellRound n p r v b c) x
-      y.2 k = S (fun a => v a (c k)) ∨ (y.2 k = NONE ∧ y.1 k = p.ax.map (p.bandAt fun a => v a (c k)))
+      lane y.2 k = S (fun a => v a (c k)) ∨ (lane y.2 k = NONE ∧ lane y.1 k = p.ax.map (p.bandAt fun a => v a (c k)))
   | [], d, hd, x, h => by
     rw [List.append_nil] at hd
     rcases h with h | h
@@ -471,16 +478,17 @@ theorem cellRound_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} 
     have hdrop : p.ax.drop (d.length + 1) = l := by
       rw [hd', List.drop_left' (by simp)]
     rw [List.foldl_cons]
-    by_cases hs : anyLane n (x.2 · == NONE) = true
+    by_cases hs : anyLane n (lane x.2 · == NONE) = true
     · refine cellRound_spec hp hr hk hc hb hw l (d ++ [a]) hd' _ ?_
       unfold cellRound
       rw [ite_eq_left hs]
       dsimp only
+      rw [lane_lanes hk, lane_lanes hk, lane_lanes hk]
       obtain ⟨h1, h2⟩ := findBands_spec hp hr hk hc hb hw ha x.2
       generalize findBands n p r v c a (blockLo p r a b) (blockHi p r a b) x.2 k = j at h1 h2
       rcases h with ⟨h3, h4, h5, h6⟩ | ⟨h3, h4⟩
       · left
-        have : p.known (x.1 k ++ [j]) = x.2 k := by
+        have : p.known (lane x.1 k ++ [j]) = lane x.2 k := by
           refine hp.known_all _ _ ?_
           rw [List.length_append, h5, List.length_singleton, hdrop]
           intro t ht i hi
@@ -504,7 +512,7 @@ theorem cellRound_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} 
         | nil => rfl
         | cons a l ih => rw [List.foldl_cons, show cellRound n p r v b c x a = x by unfold cellRound; rw [ite_eq_right hs]]; exact ih
       rw [show cellRound n p r v b c x a = x by unfold cellRound; rw [ite_eq_right hs], same]
-      have : ¬ x.2 k = NONE := by
+      have : ¬ lane x.2 k = NONE := by
         intro h1
         apply hs
         unfold anyLane
@@ -551,18 +559,18 @@ theorem settle_loop {q : List Nat} {x : Span} {y : Rat} (hx : x.has y) (hs : (p.
         rw [h2 h4.1, Nat.min_eq_left (by omega), Nat.min_eq_left (by omega)]
 
 /-- `settle` only gives a lane the right state -/
-theorem settle_spec (hp : PlanOk F p S) {n k : Nat} (hk : k < n) {w : Nat → Rat} (hw : ∀ a < 5, F.is (w a)) {idx : Nat → List Nat} {x : Nat → Span}
-    {state : Nat → Nat} (hx : state k = NONE → (x k).has (w C)) (h : state k = S w ∨ (state k = NONE ∧ idx k = p.ax.map (p.bandAt w))) :
-    settle n p idx x state k = S w ∨ (settle n p idx x state k = NONE ∧ idx k = p.ax.map (p.bandAt w)) := by
+theorem settle_spec (hp : PlanOk F p S) {n k : Nat} (hk : k < n) {w : Nat → Rat} (hw : ∀ a < 5, F.is (w a)) {idx : Array (List Nat)} {x : Nat → Span}
+    {state : Array Nat} (hx : lane state k = NONE → (x k).has (w C)) (h : lane state k = S w ∨ (lane state k = NONE ∧ lane idx k = p.ax.map (p.bandAt w))) :
+    lane (settle n p idx x state) k = S w ∨ (lane (settle n p idx x state) k = NONE ∧ lane idx k = p.ax.map (p.bandAt w)) := by
   have hs := hp.edge C (by decide) (w C) (hw C (by decide))
   unfold settle
-  cases hf : (List.range n).find? (state · == NONE) with
+  cases hf : (List.range n).find? (lane state · == NONE) with
   | none => exact h
   | some f =>
     dsimp only
-    by_cases h1 : ((List.range n).all fun k => state k != NONE || idx k == idx f) = true
-    · rw [ite_eq_left h1]
-      by_cases h0 : state k = NONE
+    by_cases h1 : ((List.range n).all fun k => lane state k != NONE || lane idx k == lane idx f) = true
+    · rw [ite_eq_left h1, lane_lanes hk]
+      by_cases h0 : lane state k = NONE
       · have h := h.resolve_left fun h => hp.state w (by rw [← h, h0])
         have hr := hp.row w hw
         rw [← h.2, ← reached_eq] at hr
@@ -570,7 +578,7 @@ theorem settle_spec (hp : PlanOk F p S) {n k : Nat} (hk : k < n) {w : Nat → Ra
         have h1 := h1 k (List.mem_range.2 hk)
         simp only [h0, bne_self_eq_false, Bool.false_or, beq_iff_eq] at h1
         rw [← h1, h0, beq_self_eq_true]
-        have := (settle_loop (p := p) (q := idx k) (hx h0) hs (p.ne C) (Nat.le_refl _)).2
+        have := (settle_loop (p := p) (q := lane idx k) (hx h0) hs (p.ne C) (Nat.le_refl _)).2
         split
         · rename_i h2
           left
@@ -578,7 +586,7 @@ theorem settle_spec (hp : PlanOk F p S) {n k : Nat} (hk : k < n) {w : Nat → Ra
         · exact Or.inr ⟨rfl, h.2⟩
       · have h := h.resolve_right fun h => h0 h.1
         left
-        have : ∀ (l : List Nat) (y : Nat × Nat × Bool), y.2.2 = false → (l.foldl (settleEdge p (idx f) (x k)) y).2.2 = false := by
+        have : ∀ (l : List Nat) (y : Nat × Nat × Bool), y.2.2 = false → (l.foldl (settleEdge p (lane idx f) (x k)) y).2.2 = false := by
           intro l
           induction l with
           | nil => exact fun _ h => h
@@ -589,8 +597,8 @@ theorem settle_spec (hp : PlanOk F p S) {n k : Nat} (hk : k < n) {w : Nat → Ra
             · dsimp only; rw [hy]; rfl
         rw [this _ _ (by simp [h0])]
         exact h
-    · rw [ite_eq_right h1]
-      by_cases h0 : state k = NONE
+    · rw [ite_eq_right h1, lane_lanes hk]
+      by_cases h0 : lane state k = NONE
       · have h := h.resolve_left fun h => hp.state w (by rw [← h, h0])
         have hx := hx h0
         have hr := hp.row w hw
@@ -612,34 +620,35 @@ theorem settle_spec (hp : PlanOk F p S) {n k : Nat} (hk : k < n) {w : Nat → Ra
 /-- **Cells**: `cell_states` gives every cell of a vector its right state on the surface, or leaves it to cubiomes -/
 theorem cellStates_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat} {dep : Cell → Int} (hr : r.Sound v dep) {b : Nat} {c : Nat → Cell}
     {k : Nat} (hk : k < n) (hc : (c k).InTile) (hb : (c k).block = b) (hw : ∀ a < 5, F.is (v a (c k))) :
-    cellStates n p r v b c k = S (fun a => v a (c k)) ∨ cellStates n p r v b c k = NONE := by
+    lane (cellStates n p r v b c) k = S (fun a => v a (c k)) ∨ lane (cellStates n p r v b c) k = NONE := by
   have hin : InBlock r b fun a => v a (c k) := fun a ha => by rw [← hb]; exact hr.block a ha (c k) hc
   unfold cellStates
   dsimp only
   -- the values other than continentalness
-  have h0 : ∀ x : (Nat → List Nat) × (Nat → Nat), x = (if p.ax.all fun a => blockLo p r a b == blockHi p r a b then ((fun _ => p.ax.map (blockLo p r · b)), fun _ => NONE)
-      else p.ax.foldl (cellRound n p r v b c) (fun _ => [], fun _ => NONE)) →
-      x.2 k = S (fun a => v a (c k)) ∨ (x.2 k = NONE ∧ x.1 k = p.ax.map (p.bandAt fun a => v a (c k))) := by
+  have h0 : ∀ x : Array (List Nat) × Array Nat, x = (if p.ax.all fun a => blockLo p r a b == blockHi p r a b then (lanes n fun _ => p.ax.map (blockLo p r · b), lanes n fun _ => NONE)
+      else p.ax.foldl (cellRound n p r v b c) (lanes n fun _ => [], lanes n fun _ => NONE)) →
+      lane x.2 k = S (fun a => v a (c k)) ∨ (lane x.2 k = NONE ∧ lane x.1 k = p.ax.map (p.bandAt fun a => v a (c k))) := by
     intro x hx
     rw [hx]
     split
     · rename_i h1
-      refine Or.inr ⟨rfl, ?_⟩
+      refine Or.inr ⟨lane_lanes hk _, ?_⟩
+      rw [lane_lanes hk]
       rw [List.all_eq_true] at h1
       refine List.map_congr_left fun a ha => ?_
       have h2 := beq_iff_eq.1 (h1 a ha)
       obtain ⟨h3, h4, _⟩ := block_bands_spec p hin (hp.axes.2 a ha).1
       omega
-    · exact cellRound_spec hp hr hk hc hb hw p.ax [] rfl _ (Or.inr ⟨rfl, rfl⟩)
-  generalize (if p.ax.all fun a => blockLo p r a b == blockHi p r a b then ((fun _ => p.ax.map (blockLo p r · b)), fun _ => NONE)
-      else p.ax.foldl (cellRound n p r v b c) (fun _ => [], fun _ => NONE)) = x at *
+    · exact cellRound_spec hp hr hk hc hb hw p.ax [] rfl _ (Or.inr ⟨lane_lanes hk _, lane_lanes hk _⟩)
+  generalize (if p.ax.all fun a => blockLo p r a b == blockHi p r a b then (lanes n fun _ => p.ax.map (blockLo p r · b), lanes n fun _ => NONE)
+      else p.ax.foldl (cellRound n p r v b c) (lanes n fun _ => [], lanes n fun _ => NONE)) = x at *
   have h0 := h0 x rfl
   split
   · exact h0.imp_right (·.1)
   · -- and then continentalness
-    have h1 : ∀ (l : List (Cell → Span)), (∀ y ∈ l, y ∈ r.steps) → ∀ s : Nat → Nat, (s k = S (fun a => v a (c k)) ∨ (s k = NONE ∧ x.1 k = p.ax.map (p.bandAt fun a => v a (c k)))) →
+    have h1 : ∀ (l : List (Cell → Span)), (∀ y ∈ l, y ∈ r.steps) → ∀ s : Array Nat, (lane s k = S (fun a => v a (c k)) ∨ (lane s k = NONE ∧ lane x.1 k = p.ax.map (p.bandAt fun a => v a (c k)))) →
         let z := l.foldl (fun s y => settle n p x.1 (fun k => y (c k)) s) s
-        z k = S (fun a => v a (c k)) ∨ (z k = NONE ∧ x.1 k = p.ax.map (p.bandAt fun a => v a (c k))) := by
+        lane z k = S (fun a => v a (c k)) ∨ (lane z k = NONE ∧ lane x.1 k = p.ax.map (p.bandAt fun a => v a (c k))) := by
       intro l
       induction l with
       | nil => exact fun _ _ h => h
@@ -649,7 +658,7 @@ theorem cellStates_spec (hp : PlanOk F p S) {n : Nat} {v : Nat → Cell → Rat}
         exact ih (fun y hy => hl y (List.mem_cons_of_mem _ hy)) _ (settle_spec hp hk hw (fun _ => hr.steps y (hl y List.mem_cons_self) (c k) hc) h)
     have h2 := settle_spec hp hk hw (x := fun k => r.all C (c k)) (fun _ => (hr.all C (by decide) (c k) hc).1) (h1 r.steps (fun _ h => h) x.2 h0)
     generalize settle n p x.1 (fun k => r.all C (c k)) _ = s at *
-    refine (settle_spec hp hk hw (x := fun k => let w := if s k = NONE then v C (c k) else r.value C (c k); ⟨w, w⟩) ?_ h2).imp_right (·.1)
+    refine (settle_spec hp hk hw (x := fun k => let w := if lane s k = NONE then v C (c k) else r.value C (c k); ⟨w, w⟩) ?_ h2).imp_right (·.1)
     intro h3
     dsimp only
     rw [ite_eq_left h3]
