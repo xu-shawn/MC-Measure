@@ -152,6 +152,9 @@ static inline void get_planes(const float (*n)[4], const int32_t *ix, vf g[3])
 /* a value is somewhere from lo to hi */
 typedef struct { vf lo, hi; } Span;
 
+/* (not (Span){lo, hi}: gcc 9 does not take vectors there) */
+static inline Span span(vf lo, vf hi) { Span s; s.lo = lo; s.hi = hi; return s; }
+
 #define FINE_IN 0x100        /* val has the octaves after the coarse ones */
 #define ALL_IN 1             /* val has all octaves */
 #define ALL AXES             /* polynomials number a only have the coarse octaves of a climate value, number a + ALL more of them */
@@ -1204,8 +1207,8 @@ static Span find_depth(const Tile *t, const Span *x)
     const Terrain *l = &RULES.land;
     Place p;
     p.has = 0;
-    p.c = (Span){x[C].lo * 1e-4f, x[C].hi * 1e-4f};
-    p.e = (Span){x[E].lo * 1e-4f, x[E].hi * 1e-4f};
+    p.c = span(x[C].lo * 1e-4f, x[C].hi * 1e-4f);
+    p.e = span(x[E].lo * 1e-4f, x[E].hi * 1e-4f);
     /* the ridges go up from -1 at a weirdness of 0 to 1 at 2/3 and down again from there, the same for negative ones */
     vf w0 = x[W].lo * 1e-4f, w1 = x[W].hi * 1e-4f, u = vabs(w0), v = vabs(w1);
     vf a = blend((w0 < 0.0f) & (w1 > 0.0f), (vf){0}, vmin(u, v)), b = vmax(u, v);
@@ -1218,7 +1221,7 @@ static Span find_depth(const Tile *t, const Span *x)
     p.lo0 = below(l->at, p.r0); p.lo1 = below(l->at, highest(p.r.lo));
     p.hi0 = below(l->at, lowest(p.r.hi)); p.hi1 = below(l->at, p.r1);
     Span r = knots_range(l, &p, &l->c, 1);
-    return (Span){t->g->d0 + 10000.0f * r.lo - 1.0f, t->g->d0 + 10000.0f * r.hi + 1.0f};
+    return span(t->g->d0 + 10000.0f * r.lo - 1.0f, t->g->d0 + 10000.0f * r.hi + 1.0f);
 }
 
 /* the distance of a whole number to a range like in the game, where the end of the range is outside of it */
@@ -1248,7 +1251,7 @@ static inline vf outside_depth(vf x, int k)
 static vi contest(const Span *x, int who, unsigned against, vi *lose, vi *more)
 {
     Span y[AXES + 1];
-    for (int a = 0; a <= AXES; a++) y[a] = (Span){whole(vmax(x[a].lo, SPLAT(-FURTHEST))), whole(vmin(x[a].hi, SPLAT(FURTHEST)))};
+    for (int a = 0; a <= AXES; a++) y[a] = span(whole(vmax(x[a].lo, SPLAT(-FURTHEST))), whole(vmin(x[a].hi, SPLAT(FURTHEST))));
     const vf dl = outside_depth(y[D].lo, who + 1), dh = outside_depth(y[D].hi, who + 1);
     vi lost = {0}, left = {0};
     for (against &= ~(1u << (who + 1)); against; against &= against - 1)
@@ -1285,7 +1288,7 @@ static vi contest(const Span *x, int who, unsigned against, vi *lose, vi *more)
 /* the weirdness that decides what would be there without the river */
 static inline Span bank(Span w)
 {
-    return (Span){blend(whole(w.lo) >= 0.0f, SPLAT(501.0f), SPLAT(-501.0f)), blend(whole(w.hi) >= 0.0f, SPLAT(501.0f), SPLAT(-501.0f))};
+    return span(blend(whole(w.lo) >= 0.0f, SPLAT(501.0f), SPLAT(-501.0f)), blend(whole(w.hi) >= 0.0f, SPLAT(501.0f), SPLAT(-501.0f)));
 }
 
 /* Decides the cells of a vector by the ranges of the climate values, for those that are waiting in amb. Returns whether
@@ -1392,7 +1395,7 @@ static void cell_depths(Scratch *s, uint64_t blocks)
                     y = poly(s, a + ALL, i); e = s->err[a + ALL][b];
                     if (a == C && stage == FINER) { y += s->val[C][i]; e += w->rest[C][mid] - w->rest[C][end]; }
                 }
-                x[a] = (Span){y - e, y + e};
+                x[a] = span(y - e, y + e);
             }
             if (dig(s, i, x)) list[m++] = i;
         }
@@ -1431,7 +1434,7 @@ static uint64_t begin(Scratch *s, uint64_t blocks)
         const int b0 = i * VL;
         const unsigned everyone = ~0u >> (31 - RULES.ncave);
         if (!(left >> b0 & LANES)) continue;
-        for (int a = 0; a < AXES; a++) x[a] = t->fitted >> a & 1 ? s->range[a][i] : (Span){SPLAT(-FAR), SPLAT(FAR)};
+        for (int a = 0; a < AXES; a++) x[a] = t->fitted >> a & 1 ? s->range[a][i] : span(SPLAT(-FAR), SPLAT(FAR));
         x[D] = find_depth(t, x);
         unsigned win = bits(contest(x, p->leaf, everyone, &lose, &more)), out = bits(lose);
         if (p->bridge)
